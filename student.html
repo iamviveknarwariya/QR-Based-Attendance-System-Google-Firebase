@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Student Attendance</title>
+    <link rel="preconnect" href="https://www.gstatic.com">
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="center"><div class="card" id="box"><div class="spin"></div><p class="sub">Loading...</p></div></div>
+    <noscript><p class="error" style="text-align:center;">JavaScript is required to mark attendance.</p></noscript>
+
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="config.js"></script>
+
+    <script>
+        /* ==================================================================
+           Student page. It works with no internet:
+           - the page itself is saved on the phone (sw.js)
+           - the class location travels inside the QR code
+           - the entry is kept on the phone and sent automatically as soon
+             as the connection is back (as long as the QR code is still valid)
+           ================================================================== */
+        const box = document.getElementById("box");
+        const params = new URLSearchParams(window.location.search);
+        const sid = params.get("s");
+        const nonce = params.get("t");
+        const portalMode = !sid || !nonce;           /* opened without a QR code */
+        const openedAt = Date.now();
+
+        const cls = {                                /* class data that came inside the QR code */
+            teacherId: params.get("k") || "",
+            lat: parseFloat(params.get("la")),
+            lng: parseFloat(params.get("ln")),
+            radius: parseInt(params.get("r") || "0", 10) || 0,
+            label: ""
+        };
+
+        let user = null, profile = null, userLoc = null, locPromise = null;
+        let tickTimer = null, syncing = false, onMarkScreen = false;
+
+        function domain() { return SETTINGS.institution.domain; }
+        function sleep(millis) { return new Promise(function (r) { setTimeout(r, millis); }); }
+        function validMs() {
+            const a = SETTINGS.attendance;
+            return Math.max(10, a.codeValidSec - a.qrRotateSec - 5) * 1000;     /* safe time to get the entry to the server */
+        }
+        function deadlineAt() { return openedAt + validMs(); }
+        function secondsLeft() { return Math.max(0, Math.round((deadlineAt() - Date.now()) / 1000)); }
+        function mmss(s) { return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); }
+
+        /* ---------- Screens ---------- */
+        function showLoading(text) {
+            onMarkScreen = false;
+            box.innerHTML = '<div class="spin"></div><p class="sub" id="status">' + esc(text) + '</p>';
+        }
+
+        function setStatus(text) {
+            const el = document.getElementById("status");
+            if (el) el.innerText = text;
+        }
+
+        function showError(msg, canRetry) {
+            onMarkScreen = false;
+            box.innerHTML = '<h2>Unable to continue</h2><p class="error">' + esc(msg) + '</p>' +
+                (canRetry ? '<button id="retryAll">Try again</button>' : '');
+            const b = document.getElementById("retryAll");
+            if (b) b.onclick = function () { window.location.reload(); };
+        }
+
+        /* ---------- Network helpers ---------- */
+        function isTransient(e) {
+            return !!e && (e.message === "TIMEOUT" || e.code === "unavailable" || e.code === "deadline-exceeded");
+        }
+
+        async function retry(fn, tries) {
+            let last;
+            for (let i = 0; i < tries; i++) {
+                try { return await fn(); }
+                catch (e) {
+                    last = e;
+                    if (!isTransient(e) || i === tries - 1) throw e;
+                    setStatus("The connection is slow. Retrying (" + (i + 2) + " of " + tries + ")...");
+                    await sleep(700 * (i + 1));
+                }
+            }
+            throw last;
+        }
+
+        function watchNetwork() {
+            const bar = document.createElement("div");
+            bar.className = "netbar";
+            bar.style.display = "none";
+            bar.textContent = portalMode
+                ? "You are offline. Some features need an internet connection."
+                : "No internet connection. Your attendance will be saved on this phone and sent automatically when the connection returns.";
+            document.body.appendChild(bar);
+            function update() { bar.style.display = navigator.onLine === false ? "block" : "none"; }
+            window.addEventListener("offline", update);
+            window.addEventListener("online", function () { update(); syncPending(); });
+            update();
+        }
+
+        function registerWorker() {
+            if ("serviceWorker" in navigator) {
+                window.addEventListener("load", function () {
+                    navigator.serviceWorker.register("sw.js").catch(function () { /* optional */ });
+                });
+            }
+        }
+
+        /* ---------- Data kept on this phone ---------- */
+        function readJson(key, fallback) {
+            try { const v = JSON.parse(localStorage.getItem(key)); return v == null ? fallback : v; } catch (e) { return fallback; }
+        }
+        function writeJson(key, value) {
+            try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* storage full or blocked */ }
+        }
+        function readProfile(uid) { return readJson("mits_profile_" + uid, null); }
+        function saveProfile(uid, p) { writeJson("mits_profile_" + uid, { name: p.name, roll: p.roll, email: p.email, blocked: !!p.blocked }); }
+
+        function readQueue() { return readJson("mits_pending", []); }
+        function writeQueue(q) { writeJson("mits_pending", q); }
+
+        function enqueue(entry) {
+            const q = readQueue().filter(function (x) { return !(x.sid === entry.sid && x.roll === entry.roll); });
+            q.push(entry);
+            writeQueue(q);
+        }
+
+        /* ---------- Sending one attendance entry ---------- */
+        async function sendEntry(e) {
+            const att = {
+                name: e.name, roll: e.roll, uid: e.uid, nonce: e.nonce, teacherId: e.teacherId,
+                via: e.via, time: firebase.firestore.FieldValue.serverTimestamp()
+            };
+            if (e.radius > 0) { att.lat = e.lat; att.lng = e.lng; att.dist = e.dist; }
+            await withTimeout(db.collection("sessions").doc(e.sid).collection("attendance").doc(e.roll).set(att), 9000);
+        }
+
+        async function alreadyRecorded(e) {
+            try {
+                const a = await withTimeout(db.collection("sessions").doc(e.sid).collection("attendance").doc(e.roll).get(), 6000);
+                return a.exists;
+            } catch (x) { return false; }
+        }
+
+        function pendingText(e) {
+            if (e.state === "expired") return "Expired. Please scan the QR code again.";
+            if (e.state === "rejected") return "Not accepted by the server (the class may have ended). Please ask your faculty.";
+            const left = Math.max(0, Math.round((e.deadline - Date.now()) / 1000));
+            return "Waiting for internet. Time left: " + mmss(left);
+        }
+
+        function renderPending() {
+            const el = document.getElementById("pending");
+            if (!el) return;
+            const q = readQueue().filter(function (e) { return !user || e.uid === user.uid; });
+            el.innerHTML = q.length
+                ? '<div class="panel"><b>Waiting to be sent</b>' + q.map(function (e) {
+                    return '<p class="sub" style="margin:8px 0 0;">' + esc(e.label || "Class") + ' &mdash; ' + esc(pendingText(e)) + '</p>';
+                }).join("") + '</div>'
+                : "";
+        }
+
+        /* Sends everything saved on this phone. Runs on page open, when the connection returns, and every few seconds. */
+        async function syncPending() {
+            if (syncing || !user) return;
+            syncing = true;
+            try {
+                const q = readQueue();
+                let changed = false;
+                for (const e of q.slice()) {
+                    if (e.uid !== user.uid || e.state) continue;
+                    if (Date.now() > e.deadline) { e.state = "expired"; e.doneAt = Date.now(); changed = true; continue; }
+                    try {
+                        await sendEntry(e);
+                        q.splice(q.indexOf(e), 1); changed = true;
+                        if (e.sid === sid && onMarkScreen) showRecorded(true);
+                    } catch (err) {
+                        if (isTransient(err)) break;                            /* still no connection */
+                        if (await alreadyRecorded(e)) { q.splice(q.indexOf(e), 1); changed = true; if (e.sid === sid && onMarkScreen) showRecorded(true); continue; }
+                        if (err.code === "permission-denied") { e.state = "rejected"; e.doneAt = Date.now(); changed = true; }
+                        else break;
+                    }
+                }
+                const keep = q.filter(function (e) { return !e.doneAt || Date.now() - e.doneAt < 10 * 60 * 1000; });
+                if (changed || keep.length !== q.length) writeQueue(keep);
+            } finally {
+                syncing = false;
+                renderPending();
+            }
+        }
+
+        function startTicker() {
+            if (tickTimer) return;
+            tickTimer = setInterval(function () {
+                const el = document.getElementById("remain");
+                if (el) {
+                    const s = secondsLeft();
+                    if (s <= 0) {
+                        el.className = "error";
+                        el.innerText = "This QR code has expired. Please scan the code shown on the screen again.";
+                        const b = document.getElementById("btn");
+                        if (b) b.disabled = true;
+                    } else {
+                        el.className = "sub";
+                        el.innerText = "Time left to complete: " + mmss(s);
+                    }
+                }
+                renderPending();
+                if (readQueue().length) syncPending();
+            }, 1000);
+        }
+
+        /* ---------- Name / enrollment taken from the Google display name ---------- */
+        function splitNameAndRoll(displayName, email) {
+            const words = String(displayName || "").replace(/[()\[\],]/g, " ").split(/\s+/).filter(Boolean);
+            let roll = "";
+            const nameWords = [];
+            words.forEach(function (w) {
+                if (/\d/.test(w) && w.length >= 4 && !roll) roll = w;
+                else if (/\d/.test(w)) { /* ignore other words with digits */ }
+                else nameWords.push(w);
+            });
+            if (!roll && email) {
+                const local = String(email).split("@")[0];
+                if (/\d/.test(local) && local.length >= 4) roll = local;
+            }
+            const name = nameWords.map(function (w) { return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase(); }).join(" ");
+            return { name: name, roll: roll.toUpperCase().replace(/[^A-Z0-9]/g, "") };
+        }
+
+        /* ---------- Sign in ---------- */
+        function showSignIn(msg) {
+            onMarkScreen = false;
+            const offline = navigator.onLine === false;
+            box.innerHTML =
+                '<h2>Student Sign In</h2>' +
+                '<p class="sub">Sign in with your college Google account (@' + esc(domain()) + '). You only need to do this once on this phone.</p>' +
+                (offline ? '<p class="error">The first sign-in needs an internet connection. Please connect once, sign in, and then you can use this page without internet.</p>' : '') +
+                '<button id="gBtn">Sign in with Google</button>' +
+                '<p id="msg" class="error">' + esc(msg || "") + '</p>';
+            document.getElementById("gBtn").onclick = googleLogin;
+        }
+
+        async function googleLogin() {
+            const b = document.getElementById("gBtn");
+            if (b) { b.disabled = true; b.innerText = "Signing in..."; }       /* a second tap is not possible */
+            const provider = new firebase.auth.GoogleAuthProvider();
+            provider.setCustomParameters({ hd: domain(), prompt: "select_account" });
+            try {
+                await auth.signInWithPopup(provider);
+                showLoading("Signing you in...");                                  /* never show the sign-in button again */
+            } catch (e) {
+                let m;
+                if (e.code === "auth/popup-blocked") m = "The sign-in pop-up was blocked. Please allow pop-ups for this site.";
+                else if (e.code === "auth/popup-closed-by-user" || e.code === "auth/cancelled-popup-request") m = "Sign-in was cancelled.";
+                else if (e.code === "auth/operation-not-allowed") m = "Google sign-in is not enabled. Please contact the administrator.";
+                else if (e.code === "auth/unauthorized-domain") m = "This website is not authorized for sign-in. Please contact the administrator.";
+                else if (e.code === "auth/network-request-failed") m = "The connection failed. Please check your internet and try again.";
+                else m = "Sign-in error: " + friendlyError(e) + " (If the link opened inside a scanner app, open it in Chrome or Safari instead.)";
+                showSignIn(m);
+            }
+        }
+
+        function logout() { auth.signOut(); }
+        window.logout = logout;
+
+        function showWrongAccount() {
+            onMarkScreen = false;
+            box.innerHTML =
+                '<h2>Wrong account</h2>' +
+                '<p class="error">Only college email addresses (@' + esc(domain()) + ') are allowed.<br>Signed in as: ' + esc(user.email || "") + '</p>' +
+                '<button class="ghost" onclick="logout()">Sign out</button>';
+        }
+
+        /* ---------- First-time registration ---------- */
+        function showRegister() {
+            onMarkScreen = false;
+            const guess = splitNameAndRoll(user.displayName, user.email);
+            box.innerHTML =
+                '<h2>One-time Registration</h2>' +
+                '<p class="sub">Please check your name and enrollment number. Only faculty can change them later.</p>' +
+                (portalMode ? '' : '<p id="remain" class="sub"></p>') +
+                '<input id="name" placeholder="Full name" maxlength="60" value="' + esc(guess.name) + '">' +
+                '<input id="roll" placeholder="Enrollment number" maxlength="20" value="' + esc(guess.roll) + '">' +
+                '<button id="btn">Save and Continue</button>' +
+                '<p id="msg"></p>' +
+                '<button class="ghost" onclick="logout()">Wrong account? Sign out</button>';
+            document.getElementById("btn").onclick = register;
+            startTicker();
+        }
+
+        async function register() {
+            const name = document.getElementById("name").value.trim();
+            const roll = normRoll(document.getElementById("roll").value);
+            const msg = document.getElementById("msg");
+            const btn = document.getElementById("btn");
+
+            if (name.length < 2 || name.length > 60) { msg.className = "error"; msg.innerText = "Please enter a valid name."; return; }
+            if (/\d/.test(name)) { msg.className = "error"; msg.innerText = "The name must not contain numbers. Enter the enrollment number in its own field."; return; }
+            if (!/^[A-Z0-9-]{3,20}$/.test(roll)) { msg.className = "error"; msg.innerText = "Please enter a valid enrollment number (3 to 20 letters or digits)."; return; }
+            if (!confirm("Name: " + name + "\nEnrollment number: " + roll + "\n\nOnly faculty can change these details later. Are they correct?")) return;
+
+            btn.disabled = true;
+            msg.className = "sub"; msg.innerText = "Saving...";
+
+            try {
+                await retry(function () {
+                    const batch = db.batch();
+                    batch.set(db.collection("students").doc(user.uid), { name: name, roll: roll, email: user.email });
+                    batch.set(db.collection("rolls").doc(roll), { uid: user.uid });
+                    return withTimeout(batch.commit(), 15000);
+                }, 2);
+                profile = { uid: user.uid, name: name, roll: roll, email: user.email };
+                saveProfile(user.uid, profile);
+                route();
+            } catch (e) {
+                btn.disabled = false;
+                msg.className = "error";
+                msg.innerText = e.code === "permission-denied"
+                    ? "This enrollment number is already linked to another account, or your email is not a verified college email. Please contact your faculty."
+                    : friendlyError(e);
+            }
+        }
+
+        function showPortalHome() {
+            onMarkScreen = false;
+            box.innerHTML =
+                '<h2>You are registered</h2>' +
+                '<p><b>' + esc(profile.name) + '</b><br>' + esc(profile.roll) + '</p>' +
+                '<p class="sub">To mark attendance, scan the QR code shown by your faculty with your phone camera. You do not need to sign in again on this phone, and it works even with a very weak or no internet connection.</p>' +
+                '<div id="pending"></div>';
+            renderPending();
+        }
+
+        /* ---------- Location check (uses the location inside the QR code, so it works offline) ---------- */
+        function needLocation() { return cls.radius > 0 && isFinite(cls.lat) && isFinite(cls.lng); }
+
+        function startLocationEarly() {
+            if (needLocation()) {
+                locPromise = getPosition();
+                locPromise.catch(function () { /* handled when the result is used */ });
+            }
+        }
+
+        async function checkLocation() {
+            const status = document.getElementById("locmsg");
+            const btn = document.getElementById("btn");
+            const retryBtn = document.getElementById("retryBtn");
+            if (!status || !btn) return;
+            userLoc = null;
+            btn.disabled = true;
+            if (retryBtn) retryBtn.style.display = "none";
+            status.className = "sub";
+            status.innerText = "Checking your location...";
+            try {
+                const pending = locPromise || getPosition();
+                locPromise = null;
+                const p = await pending;
+                const lat = p.coords.latitude, lng = p.coords.longitude;
+                const dist = Math.round(distanceMeters(lat, lng, cls.lat, cls.lng));
+                if (dist > cls.radius) {
+                    status.className = "error";
+                    status.innerText = "You are about " + dist + " m from the classroom (allowed: " + cls.radius + " m). Please move closer and try again.";
+                    if (retryBtn) retryBtn.style.display = "block";
+                    return;
+                }
+                userLoc = { lat: lat, lng: lng, dist: dist };
+                status.className = "ok";
+                status.innerText = "Location verified (" + dist + " m from the classroom).";
+                btn.disabled = secondsLeft() <= 0;
+            } catch (e) {
+                status.className = "error";
+                status.innerText = locationErrorText(e);
+                if (retryBtn) retryBtn.style.display = "block";
+            }
+        }
+
+        /* ---------- Marking screen (shown immediately, no waiting for the network) ---------- */
+        function showMarkScreen() {
+            if (profile.blocked) return showError("Your account has been blocked. Please contact your faculty.", false);
+            onMarkScreen = true;
+            const needLoc = needLocation();
+            box.innerHTML =
+                '<h2>Mark Attendance</h2>' +
+                '<p class="sub" id="classinfo">' + esc(cls.label || "Scanned class") + '</p>' +
+                '<p><b>' + esc(profile.name) + '</b><br>' + esc(profile.roll) + '</p>' +
+                '<p id="remain" class="sub"></p>' +
+                (needLoc ? '<p id="locmsg" class="sub"></p>' : '') +
+                '<button id="btn"' + (needLoc ? ' disabled' : '') + '>Mark My Attendance</button>' +
+                (needLoc ? '<button id="retryBtn" class="ghost" style="display:none">Check location again</button>' : '') +
+                '<p id="msg"></p><div id="pending"></div>';
+            document.getElementById("btn").onclick = markAttendance;
+            if (needLoc) document.getElementById("retryBtn").onclick = checkLocation;
+
+            startTicker();
+            if (needLoc) checkLocation();
+            renderPending();
+            loadClassInfo();
+        }
+
+        /* Class details are fetched in the background; they are only a convenience */
+        async function loadClassInfo() {
+            try {
+                const snap = await withTimeout(db.collection("sessions").doc(sid).get(), 6000);
+                if (!snap.exists) return;
+                const s = snap.data();
+                cls.label = s.branch + " | " + s.year + " Year | Sec " + s.section + " | " + s.subject + " (" + s.teacherName + ")";
+                if (!cls.teacherId) cls.teacherId = s.teacherId;
+                const el = document.getElementById("classinfo");
+                if (el) el.innerText = cls.label;
+                if (!s.active && onMarkScreen) showError("This class has ended.", false);
+            } catch (e) { /* offline: keep going */ }
+        }
+
+        function showRecorded(late) {
+            onMarkScreen = false;
+            box.innerHTML = '<h2>Attendance Recorded</h2><p class="ok">' +
+                (late ? "Your saved attendance was sent and recorded." : "Your attendance has been marked successfully.") +
+                '</p><p class="sub">' + esc(profile.name) + ' &mdash; ' + esc(profile.roll) + '</p>';
+        }
+
+        function showSaved() {
+            onMarkScreen = true;
+            box.innerHTML =
+                '<h2>Saved on this phone</h2>' +
+                '<p class="ok">Your attendance is saved. It will be sent automatically as soon as the internet is available.</p>' +
+                '<p id="remain" class="sub"></p>' +
+                '<p class="sub">Keep this page open if you can. If you close it, open this site again once you have internet.</p>' +
+                '<div id="pending"></div>';
+            renderPending();
+        }
+
+        /* ---------- Mark ---------- */
+        async function markAttendance() {
+            const msg = document.getElementById("msg");
+            const btn = document.getElementById("btn");
+
+            if (secondsLeft() <= 0) { msg.className = "error"; msg.innerText = "This QR code has expired. Please scan the code shown on the screen again."; return; }
+            if (needLocation() && !userLoc) { msg.className = "error"; msg.innerText = "Please wait for the location check to finish."; return; }
+            if (!cls.teacherId) { msg.className = "error"; msg.innerText = "This QR code is incomplete. Please scan the code shown on the screen again."; return; }
+
+            btn.disabled = true;
+            msg.className = "sub"; msg.innerText = "Submitting...";
+
+            const entry = {
+                sid: sid, nonce: nonce, teacherId: cls.teacherId, uid: user.uid,
+                roll: profile.roll, name: profile.name, label: cls.label || "",
+                radius: needLocation() ? cls.radius : 0,
+                lat: userLoc ? userLoc.lat : null, lng: userLoc ? userLoc.lng : null, dist: userLoc ? userLoc.dist : null,
+                via: "live", deadline: deadlineAt()
+            };
+
+            try {
+                await sendEntry(entry);
+                showRecorded(false);
+                return;
+            } catch (e) {
+                if (await alreadyRecorded(entry)) { showRecorded(false); return; }
+                if (isTransient(e) || navigator.onLine === false) {
+                    entry.via = "queued";                        /* the connection is too weak right now: keep it on the phone */
+                    enqueue(entry);
+                    showSaved();
+                    syncPending();
+                    return;
+                }
+                btn.disabled = secondsLeft() <= 0;
+                msg.className = "error";
+                msg.innerText = e.code === "permission-denied"
+                    ? "Your attendance could not be recorded. The QR code may have expired or the class may have ended. Please scan the code shown on the screen again."
+                    : friendlyError(e);
+            }
+        }
+
+        /* ---------- Decide what to show for the signed-in user ---------- */
+        async function route() {
+            const u = user;
+            if (!u || u.isAnonymous) { showSignIn(); return; }
+            if (!(u.email || "").toLowerCase().endsWith("@" + domain())) { showWrongAccount(); return; }
+
+            if (!profile || profile.uid !== u.uid) {
+                const cached = readProfile(u.uid);
+                if (cached) {
+                    profile = Object.assign({ uid: u.uid }, cached);
+                } else {
+                    showLoading("Loading your account...");
+                    try {
+                        const snap = await retry(function () { return withTimeout(db.collection("students").doc(u.uid).get(), 12000); }, 3);
+                        if (!snap.exists) { showRegister(); return; }
+                        profile = Object.assign({ uid: u.uid }, snap.data());
+                        saveProfile(u.uid, profile);
+                    } catch (e) {
+                        showError(navigator.onLine === false
+                            ? "No internet connection. Please connect once to load your account. After that this page also works offline."
+                            : friendlyError(e), true);
+                        return;
+                    }
+                }
+                refreshProfile(u);                               /* keeps the saved copy current, in the background */
+            }
+
+            if (portalMode) showPortalHome(); else showMarkScreen();
+            syncPending();
+        }
+
+        async function refreshProfile(u) {
+            try {
+                const snap = await withTimeout(db.collection("students").doc(u.uid).get(), 8000);
+                if (snap.exists) {
+                    const wasBlocked = profile && profile.blocked;
+                    profile = Object.assign({ uid: u.uid }, snap.data());
+                    saveProfile(u.uid, profile);
+                    if (profile.blocked && !wasBlocked && onMarkScreen) showError("Your account has been blocked. Please contact your faculty.", false);
+                }
+            } catch (e) { /* offline: the saved copy is used */ }
+        }
+
+        function onAuth(u) {
+            if (u && !u.isAnonymous) {
+                if (!user || user.uid !== u.uid) { user = u; profile = null; showLoading("Loading..."); route(); }
+                else user = u;
+            } else {
+                user = null; profile = null;
+                showSignIn();
+            }
+        }
+
+        /* ---------- Start ---------- */
+        async function start() {
+            if (configError) return showError(configError, false);
+            registerWorker();
+            watchNetwork();
+
+            if (!portalMode) {
+                if (!cls.teacherId) {
+                    /* an old QR code without the faculty id: it needs the class lookup */
+                    try {
+                        const snap = await retry(function () { return withTimeout(db.collection("sessions").doc(sid).get(), 10000); }, 3);
+                        if (!snap.exists) return showError("Class not found. Please scan a new QR code.", false);
+                        const s = snap.data();
+                        cls.teacherId = s.teacherId; cls.radius = s.radius || 0; cls.lat = s.lat; cls.lng = s.lng;
+                    } catch (e) { return showError(friendlyError(e), true); }
+                }
+                startLocationEarly();
+            }
+
+            loadSettings();                                       /* refreshes the saved settings in the background */
+            auth.onAuthStateChanged(onAuth);
+        }
+
+        start();
+    </script>
+</body>
+</html>

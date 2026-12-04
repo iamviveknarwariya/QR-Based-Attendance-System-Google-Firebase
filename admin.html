@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Panel</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="gate" class="center"><div class="card"><p class="sub" id="gateMsg">Loading...</p></div></div>
+
+    <div class="admin" id="shell" style="display:none;">
+        <aside class="side">
+            <h1>Admin Panel</h1>
+            <div class="who" id="who"></div>
+            <div class="acts" style="padding:0 8px 6px;">
+                <button class="ghost sm" id="backBtn">&larr; Back</button>
+                <button class="ghost sm" id="logoutBtn">Logout</button>
+            </div>
+
+            <div class="navgroup">OVERVIEW</div>
+            <button class="navbtn on" data-view="dashboard">Dashboard</button>
+
+            <div class="navgroup">PEOPLE</div>
+            <button class="navbtn" data-view="faculty">Faculty and Admins</button>
+            <button class="navbtn" data-view="students">Students</button>
+
+            <div class="navgroup">ACADEMICS</div>
+            <button class="navbtn" data-view="lists">Branches, Years, Sections</button>
+            <button class="navbtn" data-view="rosters">Class Rosters</button>
+
+            <div class="navgroup">ATTENDANCE</div>
+            <button class="navbtn" data-view="reports">Reports and Downloads</button>
+            <button class="navbtn" data-view="attendance">Attendance Settings</button>
+
+            <div class="navgroup">DATA</div>
+            <button class="navbtn" data-view="storage">Backup and Storage</button>
+            <button class="navbtn" data-view="audit">Audit Records</button>
+
+            <div class="navgroup">SYSTEM</div>
+            <button class="navbtn" data-view="institution">Institution</button>
+            <button class="navbtn" data-view="export">Export Format</button>
+            <button class="navbtn" data-view="system">System Check</button>
+        </aside>
+
+        <main class="main">
+            <section class="view on" id="v_dashboard"></section>
+            <section class="view" id="v_faculty"></section>
+            <section class="view" id="v_students"></section>
+            <section class="view" id="v_lists"></section>
+            <section class="view" id="v_rosters"></section>
+            <section class="view" id="v_reports"></section>
+            <section class="view" id="v_attendance"></section>
+            <section class="view" id="v_storage"></section>
+            <section class="view" id="v_audit"></section>
+            <section class="view" id="v_institution"></section>
+            <section class="view" id="v_export"></section>
+            <section class="view" id="v_system"></section>
+        </main>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="tools.js"></script>
+    <script src="panels.js"></script>
+    <script src="admin.js"></script>
+</body>
+</html>

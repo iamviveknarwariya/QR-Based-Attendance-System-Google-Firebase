@@ -1,0 +1,265 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Settings document (all admin-editable settings live here)
+    function cfgDoc() {
+      return exists(/databases/$(database)/documents/settings/app)
+        ? get(/databases/$(database)/documents/settings/app).data
+        : {};
+    }
+
+    function isAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isTeacher() {
+      return signedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        || (exists(/databases/$(database)/documents/teachers/$(request.auth.uid))
+            && get(/databases/$(database)/documents/teachers/$(request.auth.uid)).data.get('active', true) == true));
+    }
+
+    function isCollegeStudent() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.split('@')[1]
+             == cfgDoc().get('institution', {}).get('domain', 'mitsgwl.ac.in');
+    }
+
+    function ownsSession(sessionId) {
+      return isTeacher() &&
+        get(/databases/$(database)/documents/sessions/$(sessionId)).data.teacherId == request.auth.uid;
+    }
+
+    // Marking attendance. The QR code (nonce) must still be on the faculty page's list of valid codes,
+    // and the faculty page must still be running. How long a code stays valid is an admin setting
+    // (attendance.codeValidSec), which also decides how long a phone without internet has to send its entry.
+    function validMark(sessionId, roll) {
+      let s = get(/databases/$(database)/documents/sessions/$(sessionId)).data;
+      let st = get(/databases/$(database)/documents/students/$(request.auth.uid)).data;
+      let l = get(/databases/$(database)/documents/sessions/$(sessionId)/live/current).data;
+      let d = request.resource.data;
+      let a = cfgDoc().get('attendance', {});
+      return s.active == true
+        && st.get('blocked', false) == false
+        && st.roll == roll
+        && d.keys().hasOnly(['name', 'roll', 'uid', 'nonce', 'time', 'lat', 'lng', 'dist', 'teacherId', 'via'])
+        && d.keys().hasAll(['name', 'roll', 'uid', 'nonce', 'time', 'teacherId'])
+        && d.roll == roll
+        && d.uid == request.auth.uid
+        && d.name == st.name
+        && d.teacherId == s.teacherId
+        && d.time == request.time
+        && d.get('via', 'live') in ['live', 'queued']
+        && d.nonce is string
+        && d.nonce in l.nonces
+        && request.time < l.t + duration.value(a.get('codeValidSec', 120), 's')
+        && (s.radius == 0
+            || (d.dist is number && d.lat is number && d.lng is number && d.dist <= s.radius));
+    }
+
+    // Missing fields fall back to defaults, so settings saved by an earlier version never block a new save
+    function validSettings(d) {
+      return (!('attendance' in d) || (
+                d.attendance.get('qrRotateSec', 10) is int
+                && d.attendance.get('qrRotateSec', 10) >= 3 && d.attendance.get('qrRotateSec', 10) <= 60
+                && d.attendance.get('codeValidSec', 120) is int
+                && d.attendance.get('codeValidSec', 120) >= 15 && d.attendance.get('codeValidSec', 120) <= 1800))
+        && (!('institution' in d) || (
+                d.institution.get('domain', 'mitsgwl.ac.in') is string
+                && d.institution.get('domain', 'mitsgwl.ac.in').size() >= 3
+                && d.institution.get('domain', 'mitsgwl.ac.in').size() <= 100
+                && d.institution.get('name', 'MITS') is string
+                && d.institution.get('name', 'MITS').size() >= 2
+                && d.institution.get('name', 'MITS').size() <= 80))
+        && (!('lists' in d) || (
+                d.lists.get('branches', []) is list && d.lists.get('branches', []).size() <= 40
+                && d.lists.get('years', []) is list && d.lists.get('years', []).size() <= 12
+                && d.lists.get('sections', []) is list && d.lists.get('sections', []).size() <= 26));
+    }
+
+    match /settings/{docId} {
+      allow get: if true;
+      allow create, update: if isAdmin()
+        && docId == 'app'
+        && request.resource.data.keys().hasOnly(['institution', 'lists', 'attendance', 'export', 'storage', 'updatedAt'])
+        && validSettings(request.resource.data);
+    }
+
+    match /stats/{docId} {
+      allow get: if isTeacher();
+      allow create, update: if isTeacher()
+        && docId == 'usage'
+        && request.resource.data.keys().hasOnly(['liveRecords', 'compactClasses', 'cursorDate', 'updatedAt'])
+        && request.resource.data.liveRecords is int && request.resource.data.liveRecords >= 0
+        && request.resource.data.compactClasses is int && request.resource.data.compactClasses >= 0
+        && request.resource.data.cursorDate is string;
+    }
+
+    match /admins/{adminId} {
+      allow get: if signedIn() && (request.auth.uid == adminId || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt', 'addedBy'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 60;
+      allow delete: if isAdmin() && request.auth.uid != adminId;
+    }
+
+    match /teachers/{teacherId} {
+      allow get: if (signedIn() && request.auth.uid == teacherId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'email', 'createdAt', 'addedBy', 'active'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 60;
+      allow delete: if isAdmin();
+    }
+
+    match /students/{uid} {
+      allow get: if signedIn() && (request.auth.uid == uid || isTeacher());
+      allow list: if isTeacher();
+
+      allow create: if isCollegeStudent()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'roll', 'email'])
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.roll is string
+        && request.resource.data.roll.matches('[A-Z0-9-]+')
+        && request.resource.data.roll.size() >= 3
+        && request.resource.data.roll.size() <= 20
+        && request.resource.data.email == request.auth.token.email
+        && getAfter(/databases/$(database)/documents/rolls/$(request.resource.data.roll)).data.uid == request.auth.uid;
+
+      allow update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['name', 'roll', 'email', 'blocked'])
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 60
+        && request.resource.data.roll is string
+        && request.resource.data.roll.matches('[A-Z0-9-]+')
+        && request.resource.data.roll.size() >= 3
+        && request.resource.data.roll.size() <= 20
+        && (request.resource.data.get('blocked', false) == resource.data.get('blocked', false) || isAdmin())
+        && getAfter(/databases/$(database)/documents/rolls/$(request.resource.data.roll)).data.uid == uid;
+
+      allow delete: if isAdmin();
+    }
+
+    match /rolls/{roll} {
+      allow create: if request.resource.data.keys().hasOnly(['uid'])
+        && ((isCollegeStudent() && request.resource.data.uid == request.auth.uid) || isTeacher())
+        && getAfter(/databases/$(database)/documents/students/$(request.resource.data.uid)).data.roll == roll;
+      allow delete: if isTeacher();
+    }
+
+    match /rosters/{rosterId} {
+      allow get, list: if isTeacher();
+      allow create, update: if isTeacher()
+        && request.resource.data.keys().hasOnly(['branch', 'year', 'section', 'students', 'updatedBy', 'updatedByName', 'updatedAt'])
+        && request.resource.data.students is list
+        && request.resource.data.students.size() <= 400
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if true;
+
+      allow list: if isAdmin()
+        || (isTeacher() && resource.data.teacherId == request.auth.uid);
+
+      allow create: if isTeacher()
+        && request.resource.data.teacherId == request.auth.uid
+        && request.resource.data.active == true
+        && request.resource.data.radius is number;
+
+      allow update: if (resource.data.teacherId == request.auth.uid || isAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['active', 'endedAt', 'archived', 'presentCount']);
+
+      match /live/{docId} {
+        allow create, update: if docId == 'current'
+          && ownsSession(sessionId)
+          && request.resource.data.keys().hasOnly(['nonces', 't'])
+          && request.resource.data.nonces is list
+          && request.resource.data.nonces.size() <= 700
+          && request.resource.data.t == request.time;
+        allow delete: if ownsSession(sessionId) || isAdmin();
+      }
+
+      // Kept only so old data from the earlier version can be cleaned up when a class moves to the Backup Section
+      match /scans/{scanId} {
+        allow list: if ownsSession(sessionId) || isAdmin();
+        allow delete: if resource.data.teacherId == request.auth.uid || isAdmin();
+      }
+
+      match /attendance/{roll} {
+        allow list: if ownsSession(sessionId) || isAdmin();
+
+        allow get: if ownsSession(sessionId)
+          || isAdmin()
+          || (signedIn() && roll == get(/databases/$(database)/documents/students/$(request.auth.uid)).data.roll);
+
+        allow create: if validMark(sessionId, roll);
+
+        allow delete: if resource.data.teacherId == request.auth.uid || isAdmin();
+      }
+    }
+
+    // Compact copy of old classes (the Backup Section)
+    match /archives/{archiveId} {
+      allow get: if signedIn()
+        && (resource == null || resource.data.teacherId == request.auth.uid || isAdmin());
+      allow create: if isTeacher()
+        && request.resource.data.keys().hasOnly(['teacherId', 'teacherName', 'date', 'branch', 'year', 'section', 'subject', 'count', 'data', 'createdAt'])
+        && request.resource.data.data is string
+        && (request.resource.data.teacherId == request.auth.uid || isAdmin());
+      allow update: if (resource.data.teacherId == request.auth.uid || isAdmin())
+        && request.resource.data.keys().hasOnly(['teacherId', 'teacherName', 'date', 'branch', 'year', 'section', 'subject', 'count', 'data', 'createdAt'])
+        && request.resource.data.data is string
+        && request.resource.data.teacherId == resource.data.teacherId;
+      allow delete: if false;
+    }
+
+    match /removals/{removalId} {
+      allow create: if isTeacher()
+        && request.resource.data.keys().hasOnly(['sessionId', 'teacherId', 'roll', 'name', 'reason',
+             'removedBy', 'removedByName', 'time', 'branch', 'year', 'section', 'subject', 'date'])
+        && request.resource.data.removedBy == request.auth.uid
+        && request.resource.data.time == request.time
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 3
+        && request.resource.data.reason.size() <= 200
+        && (request.resource.data.teacherId == request.auth.uid || isAdmin());
+      allow list: if isAdmin()
+        || (isTeacher() && resource.data.removedBy == request.auth.uid);
+      allow get: if isAdmin()
+        || (signedIn() && resource.data.removedBy == request.auth.uid);
+      allow update, delete: if false;
+    }
+
+    match /corrections/{correctionId} {
+      allow create: if isTeacher()
+        && request.resource.data.keys().hasOnly(['studentUid', 'email', 'oldName', 'oldRoll', 'newName', 'newRoll',
+             'changedBy', 'changedByName', 'time'])
+        && request.resource.data.changedBy == request.auth.uid
+        && request.resource.data.time == request.time;
+      allow list: if isAdmin()
+        || (isTeacher() && resource.data.changedBy == request.auth.uid);
+      allow get: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}

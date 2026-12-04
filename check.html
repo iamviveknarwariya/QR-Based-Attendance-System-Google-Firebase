@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Check</title>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        .res { display: flex; gap: 10px; padding: 10px 12px; border-bottom: 1px solid #334155; text-align: left; font-size: 14px; }
+        .res .tag { flex: 0 0 56px; font-weight: 800; }
+        .pass { color: #22c55e; } .fail { color: #f43f5e; } .info { color: #fbbf24; }
+        .res small { display: block; color: #94a3b8; margin-top: 3px; }
+    </style>
+</head>
+<body>
+    <div class="wide" style="max-width:760px;">
+        <div class="bar">
+            <h1>System Check</h1>
+            <a class="btn ghost sm" href="index.html">&larr; Back</a>
+        </div>
+        <p class="sub">This page tests the connection, the Firestore rules and your access. If something does not work, run the check and read the first line marked FAIL.</p>
+
+        <div class="panel" id="loginBox">
+            <b>Sign in (optional, to test faculty or admin access)</b>
+            <div class="grid" style="margin-top:8px;">
+                <input id="em" type="email" placeholder="Email address">
+                <input id="pw" type="password" placeholder="Password">
+            </div>
+            <div class="row"><button id="signBtn">Sign in and run check</button><button class="ghost" id="runBtn">Run check without signing in</button></div>
+            <p id="signMsg" class="error"></p>
+        </div>
+
+        <div class="panel" style="padding:0;"><div id="results"><div class="res"><span class="tag info">...</span><span>Press a button above to start.</span></div></div></div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="config.js"></script>
+
+    <script>
+        const out = document.getElementById("results");
+
+        function line(kind, title, detail) {
+            const d = document.createElement("div");
+            d.className = "res";
+            d.innerHTML = '<span class="tag ' + kind + '">' + (kind === "pass" ? "PASS" : kind === "fail" ? "FAIL" : "INFO") + '</span>' +
+                '<span>' + esc(title) + (detail ? '<small>' + esc(detail) + '</small>' : '') + '</span>';
+            out.appendChild(d);
+        }
+
+        async function test(title, fn, hint) {
+            try {
+                const r = await fn();
+                line("pass", title, r || "");
+                return true;
+            } catch (e) {
+                line("fail", title, friendlyError(e) + (hint ? "  ->  " + hint : ""));
+                return false;
+            }
+        }
+
+        async function runChecks() {
+            out.innerHTML = "";
+            await test("Firebase libraries and configuration", async function () {
+                if (configError) throw new Error(configError);
+                return "Project: " + firebaseConfig.projectId;
+            }, "Check config.js and your internet connection.");
+            if (configError) return;
+
+            line(typeof XLSX !== "undefined" ? "pass" : "fail", "Excel library (downloads)", typeof XLSX !== "undefined" ? "" : "Could not be loaded. Check the internet connection.");
+            line(typeof QRCode !== "undefined" ? "pass" : "fail", "QR code library", typeof QRCode !== "undefined" ? "" : "Could not be loaded. Check the internet connection.");
+
+            await test("Read settings (public)", async function () {
+                const d = await db.collection("settings").doc("app").get();
+                return d.exists ? "Settings document found." : "No settings saved yet. Built-in defaults are used, which is fine.";
+            }, "Publish the Firestore rules from the file firestore.rules.");
+
+            const user = auth.currentUser;
+            if (!user || user.isAnonymous) {
+                line("info", "Not signed in", "Sign in above to test faculty or admin access.");
+                return;
+            }
+            line("pass", "Signed in", user.email + "  (UID " + user.uid + ")");
+
+            let role = "none";
+            await test("Find your role", async function () {
+                const a = await db.collection("admins").doc(user.uid).get();
+                if (a.exists) { role = "admin"; return "Administrator"; }
+                const t = await db.collection("teachers").doc(user.uid).get();
+                if (t.exists) { role = t.data().active === false ? "disabled" : "faculty"; return t.data().active === false ? "Faculty (access disabled)" : "Faculty"; }
+                throw new Error("This account is neither in 'admins' nor in 'teachers'.");
+            }, "In Firestore create a document with this UID: collection 'admins' for an administrator, or add the person from the Admin Panel.");
+
+            if (role === "faculty" || role === "admin") {
+                await test("List your own classes", async function () {
+                    const s = await db.collection("sessions").where("teacherId", "==", user.uid).limit(1).get();
+                    return s.size + " class(es) returned.";
+                }, "Republish the Firestore rules.");
+                await test("Read storage statistics", async function () {
+                    const d = await db.collection("stats").doc("usage").get();
+                    return d.exists ? "Found." : "Not created yet (it is created automatically).";
+                }, "Republish the Firestore rules.");
+                await test("Read rosters", async function () {
+                    const s = await db.collection("rosters").limit(1).get();
+                    return s.size + " roster(s) returned.";
+                }, "Republish the Firestore rules.");
+            }
+            if (role === "admin") {
+                await test("List all classes (admin)", async function () {
+                    const s = await db.collection("sessions").limit(1).get();
+                    return s.size + " class(es) returned.";
+                }, "Republish the Firestore rules.");
+                await test("List faculty (admin)", async function () {
+                    const s = await db.collection("teachers").get();
+                    return s.size + " faculty account(s).";
+                }, "Republish the Firestore rules.");
+                await test("Read audit records (admin)", async function () {
+                    const s = await db.collection("removals").orderBy("time", "desc").limit(1).get();
+                    return s.size + " record(s) returned.";
+                }, "Republish the Firestore rules.");
+                await test("Write settings (admin)", async function () {
+                    await db.collection("settings").doc("app").set({ updatedAt: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+                    return "Settings can be saved.";
+                }, "Republish the Firestore rules.");
+            }
+            line("info", "Finished", "If every line says PASS, the system is working. Any FAIL line explains what to fix.");
+        }
+
+        document.getElementById("runBtn").onclick = runChecks;
+        document.getElementById("signBtn").onclick = async function () {
+            const msg = document.getElementById("signMsg");
+            msg.innerText = "";
+            try {
+                await auth.signInWithEmailAndPassword(document.getElementById("em").value.trim(), document.getElementById("pw").value);
+                runChecks();
+            } catch (e) { msg.innerText = authErrorText(e); }
+        };
+    </script>
+</body>
+</html>

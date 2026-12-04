@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Attendance Reports</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="wide">
+        <div class="bar">
+            <h1>Attendance Reports</h1>
+            <div class="acts">
+                <a class="btn ghost sm" href="index.html?mode=teach">&larr; Back</a>
+                <button class="ghost sm" id="logoutBtn">Logout</button>
+            </div>
+        </div>
+        <p class="sub" id="who"></p>
+        <div id="err" class="error"></div>
+
+        <div id="content" style="display:none;">
+            <div class="tabs">
+                <button class="sm tab on" id="btn_classes">Classes</button>
+                <button class="sm tab" id="btn_students">Student Corrections</button>
+                <button class="sm tab" id="btn_rosters">Class Rosters</button>
+                <button class="sm tab" id="btn_audit">Audit Records</button>
+                <button class="sm tab" id="btn_backup">Backup Section</button>
+            </div>
+
+            <div id="tab_classes"><div id="browser"></div></div>
+            <div id="tab_students" style="display:none;"><div class="panel"><div id="studentBox"></div></div></div>
+            <div id="tab_rosters" style="display:none;"><div class="panel"><div id="rosterBox"></div></div></div>
+            <div id="tab_audit" style="display:none;"><div class="panel"><div id="auditBox"></div></div></div>
+            <div id="tab_backup" style="display:none;">
+                <div class="panel"><b>Download a backup</b><div id="backupBox"></div></div>
+                <div class="panel"><b>Move older classes to the Backup Section</b><div id="archiveBox"></div></div>
+                <div class="panel"><p class="sub" style="margin:0;">Old classes are also moved to the Backup Section automatically when storage runs low. Moved classes stay available under Classes and can still be downloaded.</p></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="config.js"></script>
+    <script src="tools.js"></script>
+    <script src="panels.js"></script>
+
+    <script>
+        const TABS = ["classes", "students", "rosters", "audit", "backup"];
+        const errBox = document.getElementById("err");
+
+        TABS.forEach(function (t) {
+            document.getElementById("btn_" + t).onclick = function () { switchTab(TABS, t); };
+        });
+        document.getElementById("logoutBtn").onclick = function () { auth.signOut(); };
+
+        async function onReady(user, t) {
+            const me = { uid: user.uid, name: t.name };
+            document.getElementById("who").innerText = "Signed in as " + t.name;
+            document.getElementById("content").style.display = "block";
+
+            const browser = renderClassBrowser("browser", { me: me, admin: false });
+            renderStudentTool("studentBox", me, false);
+            renderRosterTool("rosterBox", me);
+            renderAuditTool("auditBox", { me: me, admin: false });
+            renderBackupTool("backupBox", browser, "backup");
+            renderArchiveTool("archiveBox", function (from, to) { return querySessions(me.uid, from, to); });
+        }
+
+        async function boot() {
+            if (configError) { errBox.innerText = configError; return; }
+            await loadSettings();
+            watchTeacher(onReady, function () { window.location.href = "index.html"; }, function (u, e, reason) {
+                errBox.innerText = e ? friendlyError(e) : deniedText(reason);
+            });
+        }
+        boot();
+    </script>
+</body>
+</html>
