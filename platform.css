@@ -211,3 +211,21 @@ tbody tr:last-child td{border-bottom:0}
  .stats strong{font-size:20px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
+
+
+/* Workspace and solution refinements */
+.solution-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.solution-grid article{padding:28px;border-radius:20px;box-shadow:0 8px 30px rgba(26,39,72,.04)}
+.solution-grid .btn{margin-top:20px}
+.workspace .work-title>div:last-child{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.workspace .work-title b{background:#eeecff;color:#493fd0;border-radius:999px;padding:7px 13px;font-size:12px}
+.workspace .state{max-width:900px;margin:32px auto}
+.workspace .state h1{font-family:Manrope,Arial,sans-serif;letter-spacing:-1.5px;line-height:1.2}
+.workspace .state .roles{margin:25px 0}
+.workspace .panel form{align-items:end}
+.workspace .panel form label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--ink)}
+.workspace .panel form input,.workspace .panel form select{min-height:44px;border:1px solid #dce1ed;border-radius:10px;padding:9px 12px;background:#fff;color:var(--ink)}
+.workspace .panel [role=status]{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+.workspace #existing{display:grid;gap:8px;margin:16px 0}
+.workspace .table-scroll{margin:20px 0}
+@media(max-width:700px){.solution-grid{grid-template-columns:1fr}.workspace .work-title>div:last-child{margin-top:10px}.workspace .top{gap:8px}.workspace #userLabel{max-width:125px;overflow:hidden;text-overflow:ellipsis}}
