@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="center"><div class="card" id="app"><p class="sub">Loading...</p></div></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="config.js"></script>
+
+    <script>
+        const app = document.getElementById("app");
+        const teachMode = new URLSearchParams(window.location.search).get("mode") === "teach";
+        let me = null, sid = null, session = null;
+        let timer = null, unsub = null, wakeLock = null;
+        let issued = [], seeded = false, lastRotate = 0, rotating = false, lastCount = 0;
+
+        /* ---------- Keep the screen awake while the QR code is shown ---------- */
+        async function keepAwake() {
+            try {
+                if ("wakeLock" in navigator && !wakeLock) {
+                    wakeLock = await navigator.wakeLock.request("screen");
+                    wakeLock.addEventListener("release", function () { wakeLock = null; });
+                }
+            } catch (e) { wakeLock = null; }
+        }
+        function releaseAwake() {
+            if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+        }
+
+        function stopLive() {
+            const pj = document.getElementById("proj");
+            if (pj) pj.remove();
+            if (timer) clearInterval(timer);
+            if (unsub) unsub();
+            timer = null; unsub = null;
+            releaseAwake();
+        }
+
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "visible" && sid && timer) { keepAwake(); tick(); }
+        });
+
+        /* ---------- Login ---------- */
+        function showLogin(msg) {
+            stopLive();
+            app.innerHTML =
+                '<h1>Login</h1><p class="sub">' + esc(SETTINGS.institution.name) + ' Attendance Management System</p>' +
+                '<input id="em" type="email" placeholder="Email address" autocomplete="username">' +
+                '<input id="pw" type="password" placeholder="Password" autocomplete="current-password">' +
+                '<button id="loginBtn">Login</button>' +
+                '<p id="msg" class="error">' + esc(msg || "") + '</p>' +
+                '<p class="sub"><a href="student.html">Student portal</a></p>';
+            document.getElementById("loginBtn").onclick = doLogin;
+            document.getElementById("pw").onkeydown = function (e) { if (e.key === "Enter") doLogin(); };
+        }
+
+        async function doLogin() {
+            const msg = document.getElementById("msg");
+            msg.innerText = "";
+            const email = document.getElementById("em").value.trim();
+            const pw = document.getElementById("pw").value;
+            if (!email || !pw) { msg.innerText = "Please enter your email address and password."; return; }
+            try {
+                await auth.signInWithEmailAndPassword(email, pw);
+            } catch (e) {
+                msg.innerText = authErrorText(e);
+            }
+        }
+
+        function logout() { stopLive(); sid = null; auth.signOut(); }
+        window.logout = logout;
+
+        function showDenied(user, e, reason) {
+            stopLive();
+            app.innerHTML =
+                '<h2>Access denied</h2>' +
+                '<p class="error">' + esc(e ? friendlyError(e) : deniedText(reason)) + '</p>' +
+                '<p class="sub">Account ID (give this to the administrator):</p>' +
+                '<p style="word-break:break-all;color:#facc15;font-weight:bold;">' + esc(user ? user.uid : "") + '</p>' +
+                '<button class="ghost" onclick="logout()">Logout</button>';
+        }
+
+        /* ---------- Start a class ---------- */
+        function showStart(note) {
+            stopLive();
+            const L = SETTINGS.lists;
+            app.innerHTML =
+                '<h1>Start a New Class</h1>' +
+                '<p class="sub">Welcome, ' + esc(me.name) + '</p>' +
+                '<select id="branch">' + optionsHtml(L.branches) + '</select>' +
+                '<select id="year">' + optionsHtml(L.years) + '</select>' +
+                '<select id="section">' + optionsHtml(L.sections) + '</select>' +
+                '<input id="subject" placeholder="Subject (e.g. Data Structures)">' +
+                '<button id="startBtn">Start Class and Show QR Code</button>' +
+                '<p id="msg" class="' + (note ? 'ok' : 'error') + '">' + esc(note || "") + '</p>' +
+                (SETTINGS.attendance.locationCheck ? '<p class="sub">Please allow location access when prompted. Starting the class from a phone gives the most accurate location.</p>' : '') +
+                '<div class="row"><a class="btn ghost" href="reports.html">Reports</a>' +
+                '<button class="ghost" onclick="logout()">Logout</button></div>';
+            document.getElementById("startBtn").onclick = startClass;
+        }
+
+        function optionsHtml(arr) {
+            return arr.map(function (v) { return '<option>' + esc(v) + '</option>'; }).join("");
+        }
+
+        async function startClass() {
+            const msg = document.getElementById("msg");
+            const btn = document.getElementById("startBtn");
+            const subject = document.getElementById("subject").value.trim();
+            if (!subject) { msg.className = "error"; msg.innerText = "Please enter the subject."; return; }
+
+            const a = SETTINGS.attendance;
+            const data = {
+                teacherId: me.uid,
+                teacherName: me.name,
+                branch: document.getElementById("branch").value,
+                year: document.getElementById("year").value,
+                section: document.getElementById("section").value,
+                subject: subject,
+                date: todayStr(),
+                active: true,
+                radius: 0,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            };
+
+            btn.disabled = true;
+
+            if (a.locationCheck) {
+                msg.className = "sub"; msg.innerText = "Getting your location...";
+                try {
+                    const p = await getPosition();
+                    const acc = Math.round(p.coords.accuracy);
+                    if (acc > 500) {
+                        btn.disabled = false;
+                        msg.className = "error";
+                        msg.innerText = "The location of this device is not accurate enough (within " + acc + " m). Please start the class from a phone with GPS turned on.";
+                        return;
+                    }
+                    data.lat = p.coords.latitude;
+                    data.lng = p.coords.longitude;
+                    data.locAccuracy = acc;
+                    data.radius = a.radiusMeters;
+                } catch (e) {
+                    btn.disabled = false;
+                    msg.className = "error";
+                    msg.innerText = locationErrorText(e);
+                    return;
+                }
+            }
+
+            try {
+                const ref = await withTimeout(db.collection("sessions").add(data), 15000);
+                sid = ref.id; session = data; lastCount = 0;
+                showLive();
+            } catch (e) {
+                btn.disabled = false;
+                msg.className = "error";
+                msg.innerText = friendlyError(e);
+            }
+        }
+
+        /* ---------- Live QR code ---------- */
+        function showLive() {
+            stopLive();
+            issued = []; seeded = false;
+            lastRotate = 0; rotating = false;
+            const rot = SETTINGS.attendance.qrRotateSec;
+
+            app.innerHTML =
+                '<h1>' + esc(session.branch) + '<br>' + esc(session.year) + ' Year | Section ' + esc(session.section) + '</h1>' +
+                '<p class="sub">' + esc(session.subject) + ' &mdash; ' + esc(me.name) +
+                (session.radius ? '<br>Location check on (' + esc(session.radius) + ' m)' : '') + '</p>' +
+                '<div class="qr-wrapper"><div id="qr_box"></div></div>' +
+                '<button id="projBtn">Show big QR for the projector (full screen)</button>' +
+                '<div class="timer" style="margin-top:12px;">Next code in: <span id="countdown">' + rot + '</span>s</div>' +
+                '<div class="livestat">Present: <b id="count">0</b></div>' +
+                '<div id="errmsg" class="error"></div>' +
+                '<div class="row"><button class="danger" id="endBtn">End Class</button>' +
+                '<a class="btn ghost" href="reports.html">Reports</a></div>' +
+                '<p class="sub" style="margin-top:12px;">Keep this page open. Switching tabs or locking the screen pauses the QR code.</p>' +
+                '<div class="recent" id="recent"></div>';
+            document.getElementById("endBtn").onclick = endClass;
+            document.getElementById("projBtn").onclick = openProjector;
+
+            unsub = db.collection("sessions").doc(sid).collection("attendance").onSnapshot(function (snap) {
+                const list = snap.docs.map(function (d) { return d.data(); });
+                list.sort(function (a, b) { return ms(b.time) - ms(a.time); });
+                lastCount = snap.size;
+                const cnt = document.getElementById("count");
+                if (cnt) cnt.innerText = snap.size;
+                const pc = document.getElementById("proj_count");
+                if (pc) pc.innerText = snap.size;
+                const rec = document.getElementById("recent");
+                if (rec) rec.innerHTML = list.slice(0, 5).map(function (r) {
+                    return '<div>' + esc(r.name) + ' &mdash; ' + esc(r.roll) + '</div>';
+                }).join("");
+            }, function (err) {
+                const el = document.getElementById("errmsg");
+                if (el) el.innerText = "Could not load the live list: " + friendlyError(err);
+            });
+
+            keepAwake();
+            tick();
+            timer = setInterval(tick, 1000);
+        }
+
+        /* ---------- QR drawing (normal size and full-screen projector size) ---------- */
+        let lastUrl = "";
+
+        function paintQr(box, url, size) {
+            if (!box) return;
+            box.innerHTML = "";
+            new QRCode(box, {
+                text: url, width: size, height: size,
+                colorDark: "#000000", colorLight: "#FFFFFF",
+                correctLevel: QRCode.CorrectLevel.L          /* lowest density = biggest squares = easiest to scan from far away */
+            });
+        }
+
+        function projectorSize() {
+            return Math.floor(Math.min(window.innerWidth, window.innerHeight * 0.84) * 0.94);
+        }
+
+        function drawQr() {
+            if (!lastUrl) return;
+            paintQr(document.getElementById("qr_box"), lastUrl, 300);
+            paintQr(document.getElementById("proj_qr"), lastUrl, projectorSize());
+        }
+
+        function openProjector() {
+            if (document.getElementById("proj")) return;
+            const o = document.createElement("div");
+            o.id = "proj";
+            o.style.cssText = "position:fixed;top:0;left:0;right:0;bottom:0;background:#fff;z-index:200;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#0f172a;";
+            o.innerHTML =
+                '<div id="proj_qr" style="line-height:0;"></div>' +
+                '<div style="font-size:clamp(16px,3vh,38px);font-weight:700;margin-top:1.2vh;text-align:center;padding:0 10px;">' +
+                'Scan to mark attendance &nbsp;|&nbsp; Present: <span id="proj_count">' + lastCount + '</span>' +
+                ' &nbsp;|&nbsp; New code in <span id="proj_timer">0</span>s</div>' +
+                '<button id="proj_close" style="position:absolute;top:12px;right:12px;width:auto;margin:0;padding:10px 16px;">Close</button>';
+            document.body.appendChild(o);
+            document.getElementById("proj_close").onclick = closeProjector;
+            try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); } catch (e) { /* optional */ }
+            drawQr();
+            tick();
+        }
+
+        function closeProjector() {
+            const o = document.getElementById("proj");
+            if (o) o.remove();
+            try { if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch (e) { /* optional */ }
+        }
+
+        document.addEventListener("fullscreenchange", function () { if (!document.fullscreenElement) closeProjector(); });
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeProjector(); });
+        window.addEventListener("resize", function () { if (document.getElementById("proj")) drawQr(); });
+
+        function tick() {
+            if (!sid) return;
+            const rot = SETTINGS.attendance.qrRotateSec;
+            const left = Math.max(0, rot - Math.floor((Date.now() - lastRotate) / 1000));
+            const el = document.getElementById("countdown");
+            if (el) el.innerText = left;
+            const pt = document.getElementById("proj_timer");
+            if (pt) pt.innerText = left;
+            if (left <= 0) rotate();
+        }
+
+        async function rotate() {
+            if (rotating || !sid) return;
+            rotating = true;
+            const err = document.getElementById("errmsg");
+            const rot = SETTINGS.attendance.qrRotateSec;
+            try {
+                if (typeof QRCode === "undefined") throw new Error("The QR library could not be loaded. Please check your internet connection.");
+                const liveRef = db.collection("sessions").doc(sid).collection("live").doc("current");
+                if (!seeded) {
+                    /* after a page reload, keep the codes that were already shown */
+                    seeded = true;
+                    try {
+                        const cur = await withTimeout(liveRef.get(), 4000);
+                        if (cur.exists && Array.isArray(cur.data().nonces)) {
+                            issued = cur.data().nonces.map(function (n) { return { n: n, at: Date.now() }; });
+                        }
+                    } catch (e) { /* start fresh */ }
+                }
+                const nonce = randomNonce();
+                const now = Date.now();
+                const keepMs = (SETTINGS.attendance.codeValidSec + rot + 5) * 1000;
+                const next = issued.filter(function (x) { return now - x.at <= keepMs; }).concat([{ n: nonce, at: now }]);
+
+                await withTimeout(liveRef.set({
+                    nonces: next.map(function (x) { return x.n; }),
+                    t: firebase.firestore.FieldValue.serverTimestamp()
+                }), 8000);
+
+                issued = next;
+                lastRotate = Date.now();
+                if (err) err.innerText = "";
+
+                const basePath = window.location.href.split("?")[0].split("#")[0].replace(/[^/]*$/, "");
+                let url = basePath + "student.html?s=" + sid + "&t=" + nonce + "&k=" + encodeURIComponent(me.uid);
+                if (session.radius > 0) {
+                    /* class location travels inside the QR code so a phone without internet can still check the distance */
+                    url += "&la=" + Number(session.lat).toFixed(5) + "&ln=" + Number(session.lng).toFixed(5) + "&r=" + session.radius;
+                }
+                lastUrl = url;
+                drawQr();
+            } catch (e) {
+                if (err) err.innerText = e.message === "TIMEOUT" ? "The connection is slow. Retrying..." : friendlyError(e);
+                lastRotate = Date.now() - Math.max(0, rot - 3) * 1000;
+            } finally {
+                rotating = false;
+            }
+        }
+
+        async function endClass() {
+            if (!confirm("End this class? Students will no longer be able to mark attendance.")) return;
+            try {
+                const ref = db.collection("sessions").doc(sid);
+                await ref.update({
+                    active: false,
+                    presentCount: lastCount,
+                    endedAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+                try { await ref.collection("live").doc("current").delete(); } catch (e) { /* ignore */ }
+                adjustStats({ liveRecords: lastCount });
+                sid = null; session = null;
+                showStart("The class has ended. You can view the attendance under Reports.");
+            } catch (e) {
+                const el = document.getElementById("errmsg");
+                if (el) el.innerText = friendlyError(e);
+            }
+        }
+
+        /* ---------- Start ---------- */
+        async function onReady(user, t) {
+            /* Administrators go straight to the Admin Panel */
+            if (t.isAdmin && !teachMode) { window.location.replace("admin.html"); return; }
+
+            me = { uid: user.uid, name: t.name, isAdmin: t.isAdmin };
+            try {
+                const q = await db.collection("sessions")
+                    .where("teacherId", "==", user.uid)
+                    .where("active", "==", true).get();
+
+                if (q.empty) { showStart(); return; }
+
+                const d = q.docs[0];
+                const data = d.data();
+                const age = Date.now() - (data.createdAt ? data.createdAt.toMillis() : Date.now());
+                if (age > SETTINGS.attendance.maxClassHours * 3600 * 1000) {
+                    for (const x of q.docs) {
+                        await x.ref.update({ active: false, endedAt: firebase.firestore.FieldValue.serverTimestamp() }).catch(function () {});
+                    }
+                    showStart("An unfinished class from earlier was closed automatically.");
+                } else {
+                    sid = d.id; session = data;
+                    showLive();
+                }
+            } catch (e) {
+                showDenied(user, e, "error");
+            }
+        }
+
+        async function boot() {
+            if (configError) { app.innerHTML = '<p class="error">' + esc(configError) + '</p>'; return; }
+            await loadSettings();
+            document.title = SETTINGS.institution.name + " Attendance - Login";
+            watchTeacher(onReady, function () { showLogin(); }, showDenied);
+        }
+        boot();
+    </script>
+</body>
+</html>
