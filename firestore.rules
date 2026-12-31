@@ -292,13 +292,13 @@ service cloud.firestore {
 
       match /members/{memberUid} {
         allow get: if (signedIn() && request.auth.uid == memberUid) || orgManager(orgId);
-        allow list: if orgManager(orgId);
+        allow list: if orgManager(orgId) || (signedIn() && resource.data.uid == request.auth.uid);
         allow create: if signedIn() && request.auth.uid == memberUid
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.status == 'active'
           && request.resource.data.email == request.auth.token.email
           && (
-            (get(/databases/$(database)/documents/institutions/$(orgId)).data.ownerUid == request.auth.uid
+            (getAfter(/databases/$(database)/documents/institutions/$(orgId)).data.ownerUid == request.auth.uid
               && request.resource.data.role == 'owner')
             ||
             (request.resource.data.role in ['admin', 'faculty', 'student']
