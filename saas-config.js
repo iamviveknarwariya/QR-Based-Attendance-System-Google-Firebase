@@ -1,4 +1,4 @@
-/* ScanMark uses the existing My First Project Firebase web app. */
+/* ScanRoll uses the existing My First Project Firebase web app. */
 window.CAMPUSFLOW_FIREBASE_CONFIG = {
     apiKey: "AIzaSyAjeYnEOOuq3BeVfySZefzk07OEqEkWyls",
     authDomain: "project-c847af80-67fa-4570-a4a.firebaseapp.com",
