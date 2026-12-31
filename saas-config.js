@@ -1,2 +1,9 @@
-/* Configure a separate Firebase project for CampusFlow SaaS. Never reuse the legacy MITS project. */
-window.CAMPUSFLOW_FIREBASE_CONFIG={apiKey:"REPLACE_API_KEY",authDomain:"REPLACE_PROJECT.firebaseapp.com",projectId:"REPLACE_PROJECT",storageBucket:"REPLACE_PROJECT.appspot.com",messagingSenderId:"REPLACE_SENDER_ID",appId:"REPLACE_APP_ID"};
+/* CampusFlow uses the existing My First Project Firebase web app. */
+window.CAMPUSFLOW_FIREBASE_CONFIG = {
+    apiKey: "AIzaSyAjeYnEOOuq3BeVfySZefzk07OEqEkWyls",
+    authDomain: "project-c847af80-67fa-4570-a4a.firebaseapp.com",
+    projectId: "project-c847af80-67fa-4570-a4a",
+    storageBucket: "project-c847af80-67fa-4570-a4a.firebasestorage.app",
+    messagingSenderId: "370960485878",
+    appId: "1:370960485878:web:2d89d770d099f6e0098bd7"
+};
