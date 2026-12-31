@@ -261,5 +261,85 @@ service cloud.firestore {
       allow get: if isAdmin();
       allow update, delete: if false;
     }
+
+    // Multi-institution CampusFlow SaaS collections. These paths are separate
+    // from the legacy single-institution collections below.
+    function orgMember(orgId) {
+      return signedIn() && exists(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+    function orgManager(orgId) {
+      return orgMember(orgId) && get(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid)).data.role in ['owner', 'admin'];
+    }
+
+    match /institutions/{orgId} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['name', 'type', 'ownerUid', 'status', 'createdAt', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'active'
+        && getAfter(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid)).data.role == 'owner'
+        && getAfter(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid)).data.status == 'active';
+      allow get: if orgMember(orgId);
+      allow list: if false;
+      allow update: if orgManager(orgId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'type', 'updatedAt'])
+        && request.resource.data.name is string && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if false;
+
+      match /members/{memberUid} {
+        allow get: if (signedIn() && request.auth.uid == memberUid) || orgManager(orgId);
+        allow list: if orgManager(orgId) || (signedIn() && resource.data.uid == request.auth.uid);
+        allow create: if signedIn() && request.auth.uid == memberUid
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.status == 'active'
+          && request.resource.data.email == request.auth.token.email
+          && (
+            (getAfter(/databases/$(database)/documents/institutions/$(orgId)).data.ownerUid == request.auth.uid
+              && request.resource.data.role == 'owner')
+            ||
+            (request.resource.data.role in ['admin', 'faculty', 'student']
+              && request.resource.data.invitationId is string
+              && exists(/databases/$(database)/documents/institutions/$(orgId)/invites/$(request.resource.data.invitationId))
+              && get(/databases/$(database)/documents/institutions/$(orgId)/invites/$(request.resource.data.invitationId)).data.email == request.auth.token.email
+              && get(/databases/$(database)/documents/institutions/$(orgId)/invites/$(request.resource.data.invitationId)).data.role == request.resource.data.role
+              && get(/databases/$(database)/documents/institutions/$(orgId)/invites/$(request.resource.data.invitationId)).data.status == 'pending')
+          );
+        allow update: if orgManager(orgId)
+          && memberUid != get(/databases/$(database)/documents/institutions/$(orgId)).data.ownerUid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status', 'name'])
+          && request.resource.data.role in ['admin', 'faculty', 'student']
+          && request.resource.data.status in ['active', 'disabled'];
+        allow delete: if orgManager(orgId)
+          && memberUid != get(/databases/$(database)/documents/institutions/$(orgId)).data.ownerUid;
+      }
+
+      match /invites/{inviteId} {
+        allow get, list: if orgManager(orgId)
+          || (signedIn() && resource.data.email == request.auth.token.email);
+        allow create: if orgManager(orgId)
+          && request.resource.data.keys().hasOnly(['email', 'role', 'institutionName', 'status', 'invitedBy', 'createdAt'])
+          && request.resource.data.email is string
+          && request.resource.data.email.size() >= 5
+          && request.resource.data.email.size() <= 254
+          && request.resource.data.role in ['admin', 'faculty', 'student']
+          && (request.resource.data.role != 'admin'
+              || get(/databases/$(database)/documents/institutions/$(orgId)/members/$(request.auth.uid)).data.role == 'owner')
+          && request.resource.data.status == 'pending'
+          && request.resource.data.invitedBy == request.auth.uid;
+        allow update: if orgManager(orgId)
+          || (signedIn()
+              && resource.data.email == request.auth.token.email
+              && resource.data.status == 'pending'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedUid', 'acceptedAt'])
+              && request.resource.data.status == 'accepted'
+              && request.resource.data.acceptedUid == request.auth.uid);
+        allow delete: if orgManager(orgId);
+      }
+    }
+
   }
 }
