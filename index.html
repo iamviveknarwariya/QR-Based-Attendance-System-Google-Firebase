@@ -1,25 +1,49 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f8f9fc"><title>TapRoll — Attendance made simple</title><meta name="description" content="A simple attendance workspace for individuals and teams."><link rel="stylesheet" href="platform.css"></head>
-<body class="landing">
-<header class="site-header"><div class="header-inner"><a class="brand" href="index.html" aria-label="TapRoll home"><svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><path d="M11 16a5 5 0 0 1 5-5h10v15H16a5 5 0 0 1-5-5z" fill="#fff" opacity=".28"/><path d="M15 14h12v12H15z" fill="#fff" rx="2"/><path d="m18 20 3 3 5-6" fill="none" stroke="#315be8" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>TapRoll</span></a>
-<nav class="desktop-nav" aria-label="Main navigation"><a href="#product">Product</a><a href="#workspaces">Workspaces</a></nav>
-<div class="header-actions"><a class="nav-login" href="workspace.html">Log in</a><a class="button primary" href="workspace.html?start=1">Get started <span aria-hidden="true">↗</span></a></div>
-<details class="mobile-menu"><summary aria-label="Open navigation"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation"><a href="#product">Product</a><a href="#workspaces">Workspaces</a><a href="workspace.html">Log in</a></nav></details></div></header>
-<main>
-<section class="hero shell"><div class="hero-copy"><span class="eyebrow"><span class="pulse"></span> Attendance workspace</span>
-<h1>Attendance,<br><em>simplified.</em></h1><p class="hero-lead">A clean space for daily check-ins, team attendance and reports.</p>
-<div class="hero-actions"><a class="button primary large" href="workspace.html?start=1">Get started <span aria-hidden="true">→</span></a><a class="button secondary large" href="#product">Explore product</a></div>
-<p class="hero-note">For individuals, coaching centres and teams.</p></div>
-<div class="product-scene" aria-label="Illustrative dashboard preview"><div class="dashboard">
-<div class="dash-top"><div class="dash-brand"><span class="dash-mark">✓</span> TapRoll</div><span class="dash-avatar">TR</span></div>
-<div class="dash-body"><div class="dash-label">WORKSPACE PREVIEW</div><h2>Attendance overview</h2>
-<div class="dash-metrics"><div><small>Check-ins</small><strong>128</strong></div><div><small>Present</small><strong>112</strong></div></div>
-<div class="chart"><div class="chart-head"><b>Weekly activity</b><span>Example</span></div><div class="bars" aria-hidden="true"><i style="--h:43%"></i><i style="--h:65%"></i><i style="--h:52%"></i><i style="--h:83%"></i><i style="--h:71%"></i><i style="--h:94%"></i><i style="--h:60%"></i></div><div class="days"><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span><span>S</span></div></div>
-</div></div><div class="check-toast"><span class="check-icon">✓</span><b>Check-in recorded</b></div></div></section>
-<section class="section shell" id="product"><div class="section-heading"><div><span class="kicker">THE PRODUCT</span><h2>Everything you need.</h2></div></div>
-<div class="feature-grid"><article class="feature-card"><span class="feature-icon">◷</span><h3>Daily attendance</h3><p>Record and review check-ins.</p></article><article class="feature-card"><span class="feature-icon">▦</span><h3>Team workspaces</h3><p>Manage members and invitations.</p></article><article class="feature-card"><span class="feature-icon">↧</span><h3>CSV reports</h3><p>Export recent records in one click.</p></article></div></section>
-<section class="workspace-section" id="workspaces"><div class="shell section"><span class="kicker">WORKSPACES</span><h2>Choose your setup.</h2><div class="workspace-options">
-<article><span class="option-tag">PERSONAL</span><h3>For yourself</h3><p>Track your own daily attendance.</p><a class="button secondary" href="workspace.html?mode=personal">Set up personal →</a></article>
-<article><span class="option-tag">ORGANIZATION</span><h3>For your team</h3><p>Manage attendance for your group.</p><a class="button primary" href="workspace.html?mode=organization">Set up organization →</a></article></div></div></section>
-</main><footer class="site-footer shell"><a class="brand" href="index.html"><svg class="brand-icon" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="currentColor"/><path d="M11 16a5 5 0 0 1 5-5h10v15H16a5 5 0 0 1-5-5z" fill="#fff" opacity=".28"/><path d="M15 14h12v12H15z" fill="#fff" rx="2"/><path d="m18 20 3 3 5-6" fill="none" stroke="#315be8" stroke-width="2.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>TapRoll</span></a><a href="workspace.html">Open workspace →</a></footer>
-<script>document.querySelectorAll('.mobile-menu a').forEach(a=>a.addEventListener('click',()=>a.closest('details').open=false));</script></body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5fa"><title>TapRoll Studio — Attendance workspace</title><link rel="stylesheet" href="roll-studio.css">
+<script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script defer src="roll-studio.js"></script></head>
+<body inert>
+<div class="app-shell">
+<aside class="rail"><a class="brand" href="#overview" data-view="overview" aria-label="TapRoll overview"><span class="brand-mark">✓</span><span>TapRoll</span></a>
+<div class="rail-label">WORKSPACE</div>
+<nav class="main-nav" aria-label="Workspace navigation">
+<button data-view="overview" class="selected"><span class="nav-icon">◫</span> Overview</button>
+<button data-view="sessions"><span class="nav-icon">▤</span> Sessions</button>
+<button data-view="reports"><span class="nav-icon">▥</span> Reports</button>
+</nav>
+<div class="rail-bottom"><span class="local-dot"></span> Free local workspace</div>
+</aside>
+<main class="main">
+<header class="bar"><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><button class="button primary" id="newSession">＋ New session</button></header>
+<div class="page">
+<section id="overview" class="view active">
+<div class="heading"><div><span class="eyebrow">ATTENDANCE STUDIO</span><h1>Workspace overview</h1><p>All courses and attendance in one place.</p></div></div>
+<div class="stats">
+<article><span>Sessions</span><strong id="totalSessions">0</strong><small>All sessions</small></article>
+<article><span>Present</span><strong id="totalPresent">0</strong><small>Recorded check-ins</small></article>
+<article><span>Attendance rate</span><strong id="rate">—</strong><small>Present and late</small></article>
+</div>
+<div class="card"><div class="card-head"><div><span class="eyebrow">ACTIVITY</span><h2>Recent sessions</h2></div><button class="text-button" data-view="sessions">View all →</button></div><div id="recent"></div></div>
+<div class="notice"><b>Local preview</b><span>All features are free in this local preview. Records stay in this browser; QR check-ins return a receipt you can import.</span></div>
+</section>
+<section id="sessions" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Sessions</h1><p>Create sessions and manage attendance.</p></div></div>
+<div class="card"><div class="card-head"><h2>Session list</h2><input id="sessionSearch" type="search" placeholder="Search sessions" aria-label="Search sessions"></div><div id="sessionList"></div></div>
+<div id="sessionDetail" class="card detail" hidden><div class="card-head"><div><span class="eyebrow">SESSION</span><h2 id="detailTitle"></h2><p id="detailDate"></p></div><button class="button secondary" id="showQr">Show QR</button></div>
+<form id="addPerson" class="inline-form"><label>Person name<input id="person" maxlength="100" required placeholder="Enter a name"></label><button class="button primary">Add record</button></form>
+<div class="table-wrap"><table><thead><tr><th>Person</th><th>Status</th></tr></thead><tbody id="detailRows"></tbody></table></div>
+<form id="importForm" class="inline-form"><label>Check-in receipt<input id="receipt" placeholder="Paste receipt code" required></label><button class="button secondary">Import</button></form>
+</div></section>
+<section id="reports" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Reports</h1><p>Review and export attendance records.</p></div></div>
+<div class="card"><div class="card-head"><h2>Attendance report</h2><div class="actions"><button id="exportCsv" class="button secondary">Export CSV</button><button id="exportXlsx" class="button secondary">Excel (.xlsx)</button><button id="printReport" class="button secondary">Print / PDF</button></div></div>
+<div class="filters"><label>Department<select id="departmentFilter"><option value="">All departments</option></select></label><label>Course<select id="courseFilter"><option value="">All courses</option></select></label><label>Lecturer<select id="lecturerFilter"><option value="">All lecturers</option></select></label><label>Session<select id="reportFilter"><option value="">All sessions</option></select></label></div>
+<div class="table-wrap"><table><thead><tr><th>Course</th><th>Lecturer</th><th>Department</th><th>Session</th><th>Date</th><th>Person</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+<div class="card"><div class="card-head"><div><span class="eyebrow">ANALYTICS</span><h2>Lecturer summary</h2></div></div><div class="table-wrap"><table><thead><tr><th>Lecturer</th><th>Sessions</th><th>Records</th><th>Attendance rate</th></tr></thead><tbody id="analyticsRows"></tbody></table></div></div></section>
+<section id="checkin" class="view"><div class="heading"><div><span class="eyebrow">SESSION CHECK-IN</span><h1 id="checkinTitle">Check in</h1><p id="checkinDate"></p></div></div>
+<div class="card"><form id="checkinForm"><label>Your name<input id="checkinName" required maxlength="100" autocomplete="name"></label><button class="button primary">Create receipt</button></form><div id="receiptResult" hidden><p>Copy this receipt and share it with the session host.</p><textarea id="receiptCode" readonly aria-label="Receipt code"></textarea><button id="copyReceipt" class="button secondary">Copy receipt</button></div></div></section>
+<p id="message" role="status" class="message"></p>
+</div></main></div>
+<dialog id="sessionDialog"><form id="sessionForm"><div class="dialog-head"><h2>New session</h2><button type="button" class="close" data-close="sessionDialog" aria-label="Close">×</button></div>
+<label>Course or group<input id="courseName" required maxlength="100" placeholder="e.g. Design 101"></label><label>Lecturer or lead<input id="lecturerName" maxlength="100" placeholder="Optional"></label><label>Department<input id="departmentName" maxlength="100" placeholder="Optional"></label><label>Session name<input id="sessionName" required maxlength="100" placeholder="e.g. Morning training"></label>
+<label>Date<input id="sessionDate" type="date" required></label><button class="button primary">Create session</button></form></dialog>
+<dialog id="qrDialog"><div class="dialog-head"><h2>Session QR</h2><button type="button" class="close" data-close="qrDialog" aria-label="Close">×</button></div>
+<div id="qrCode" class="qr-code"></div><p>Scan to create a check-in receipt. Import the receipt into this session.</p><input id="checkinLink" readonly aria-label="Check-in link"><button id="copyLink" class="button secondary">Copy link</button></dialog>
+</body></html>
