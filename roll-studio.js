@@ -37,7 +37,8 @@
     clearTimeout(notify.timer);
     notify.timer = setTimeout(() => $('message').classList.remove('visible'), 4000);
   }
-  function save() {
+  function save(action = "Updated attendance") {
+    data.activity=[{action,time:Date.now()},...(data.activity || [])].slice(0,1000);
     data.updatedAt=Date.now();
     const snapshot=JSON.stringify(data);
     const fallback=() => {
@@ -66,11 +67,16 @@
     current = view;
     document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === view));
     document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('selected', b.dataset.view === view));
+    const prefs=data.preferences || {};
+    $('workspaceCrumb').textContent=prefs.name || 'Workspace';
+    $('workspaceBadge').textContent=prefs.mode ? prefs.mode+' workspace' : 'Free local workspace';
     $('crumb').textContent = view[0].toUpperCase() + view.slice(1);
     $('newSession').hidden = view === 'checkin';
     if (view === 'overview') renderOverview();
     if (view === 'sessions') renderSessions();
     if (view === 'reports') renderReports();
+    if (view === 'people') renderPeople();
+    if (view === 'settings') renderSettings();
     window.scrollTo({top:0, behavior:'instant'});
   }
   const find = () => data.sessions.find(s => s.id === selected);
@@ -137,14 +143,15 @@
   function renderSessions() {
     const host = $('sessionList'), q = $('sessionSearch').value.trim().toLowerCase();
     host.replaceChildren();
-    const matches = data.sessions.filter(s => [s.name,s.course,s.lecturer,s.department].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const matches = data.sessions.filter(s => ($('includeArchived').checked || !s.archived) && [s.name,s.course,s.lecturer,s.department].filter(Boolean).join(' ').toLowerCase().includes(q));
     if (!matches.length) empty(host, q ? 'No matching sessions' : 'No sessions yet', q ? 'Try a different search.' : 'Create your first session.', !q);
     else matches.forEach(s => host.append(sessionButton(s)));
     const s = find();
     $('sessionDetail').hidden = !s;
     if (s) {
       $('detailTitle').textContent = s.name;
-      $('detailDate').textContent = dateLabel(s.date);
+      $('archiveSession').textContent=s.archived ? 'Restore session' : 'Archive';
+      $('detailDate').textContent = dateLabel(s.date)+(s.time ? ' · '+s.time : '');
       renderDetail(s);
     }
   }
@@ -156,7 +163,7 @@
       select.setAttribute('aria-label','Attendance status for ' + r.name);
       statuses.forEach(status => { const o = element('option',status); o.value=status; select.append(o); });
       select.value = r.status;
-      select.onchange = () => { r.status=select.value; save(); renderOverview(); };
+      select.onchange = () => { r.status=select.value; save('Corrected attendance status'); renderOverview(); };
       cell.append(select); tr.append(name,cell); body.append(tr);
     });
     if (!s.records.length) {
@@ -170,7 +177,7 @@
     const all = element('option','All sessions'); all.value=''; filter.append(all);
     data.sessions.forEach(s => { const opt=element('option',s.name + ' · ' + dateLabel(s.date)); opt.value=s.id; filter.append(opt); });
     filter.value = data.sessions.some(s => s.id === previous) ? previous : '';
-    for (const [field, control, label] of [['department','departmentFilter','All departments'],['course','courseFilter','All courses'],['lecturer','lecturerFilter','All lecturers']]) {
+    for (const [field, control, label] of [['department','departmentFilter','All categories'],['course','courseFilter','All courses'],['lecturer','lecturerFilter','All hosts']]) {
       const select=$(control), old=select.value;
       select.replaceChildren();
       const opt=element('option',label); opt.value=''; select.append(opt);
@@ -215,6 +222,11 @@
   }
   function openSession() {
     $('sessionForm').reset();
+    const prefs=data.preferences || {};
+    $('courseName').value=prefs.group || '';
+    $('lecturerName').value=prefs.host || '';
+    $('departmentName').value=prefs.category || '';
+    $('sessionTime').value=prefs.time || '';
     $('sessionDate').value = today();
     $('sessionDialog').showModal();
     $('sessionName').focus();
@@ -223,8 +235,8 @@
     name = name.trim();
     if (!name || name.length > 100) throw Error('Enter a name of up to 100 characters.');
     if (s.records.some(r => r.name.toLowerCase() === name.toLowerCase())) throw Error('This person already has a record.');
-    s.records.push({name,status:'Present'});
-    save();
+    s.records.push({name,status:(data.preferences || {}).status || 'Present'});
+    save('Added attendance record');
     renderSessions();
   }
   function checkinUrl(s) {
@@ -317,8 +329,15 @@
     e.preventDefault();
     const name=$('sessionName').value.trim(), date=$('sessionDate').value;
     if (!name || !date) return;
-    const s={id:id(),name,date,course:$('courseName').value.trim() || name,lecturer:$('lecturerName').value.trim(),department:$('departmentName').value.trim(),records:[]};
-    data.sessions.unshift(s);selected=s.id;save();$('sessionDialog').close();show('sessions');notify('Session created.');
+    const s={id:id(),name,date,time:$('sessionTime').value || '',course:$('courseName').value.trim() || name,lecturer:$('lecturerName').value.trim(),department:$('departmentName').value.trim(),records:[]};
+    const repeats=[1,4,8].includes(Number($('sessionRepeat').value)) ? Number($('sessionRepeat').value) : 1;
+    const series=[s];
+    for (let i=1;i<repeats;i++) {
+      const d=new Date(date+'T12:00:00'); d.setDate(d.getDate()+7*i);
+      const next=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+      series.push({...s,id:id(),date:next,records:[]});
+    }
+    data.sessions.unshift(...series);selected=s.id;save('Created session');$('sessionDialog').close();show('sessions');notify(repeats===1 ? 'Session created.' : repeats+' weekly sessions created.');
   };
   $('sessionSearch').oninput=renderSessions;
   $('addPerson').onsubmit=e => {
@@ -347,6 +366,129 @@
     $('receiptResult').hidden=false;
   };
   $('copyReceipt').onclick=() => copy($('receiptCode').value,$('receiptCode'));
+  function renderPeople() {
+    const host=$('peopleList'), people=data.people || [];
+    host.replaceChildren();
+    if (!people.length) { empty(host,'No people yet','Add people to reuse them in sessions.',false); return; }
+    people.forEach(person => {
+      const row=element('div',null,'session-row'), info=element('span',null,'row-text');
+      info.append(element('b',person.name),element('small',person.group || 'No group'));
+      const remove=element('button','Remove','button secondary');
+      remove.onclick=() => {
+        if (!confirm('Remove this person from the reusable roster? Existing attendance stays unchanged.')) return;
+        data.people=data.people.filter(p => p.id!==person.id);
+        save('Removed roster entry'); renderPeople();
+      };
+      row.append(info,remove); host.append(row);
+    });
+  }
+  function renderSettings() {
+    const prefs=data.preferences || {};
+    $('workspaceMode').value=prefs.mode || 'Personal';
+    $('workspaceName').value=prefs.name || '';
+    $('defaultGroup').value=prefs.group || '';
+    $('defaultHost').value=prefs.host || '';
+    $('defaultCategory').value=prefs.category || '';
+    $('defaultStatus').value=prefs.status || 'Present';
+    $('defaultTime').value=prefs.time || '';
+    const host=$('activityList'); host.replaceChildren();
+    const activity=data.activity || [];
+    if (!activity.length) host.append(element('p','No activity recorded yet.'));
+    activity.slice(0,100).forEach(item => {
+      const row=element('div',null,'activity-row');
+      row.append(element('b',item.action),element('small',new Date(item.time).toLocaleString()));
+      host.append(row);
+    });
+    updateStorageInfo();
+  }
+  async function updateStorageInfo() {
+    const host=$('storageInfo');
+    if (!navigator.storage) { host.textContent='Storage status is unavailable in this browser.'; return; }
+    try {
+      const persisted=await navigator.storage.persisted();
+      const estimate=await navigator.storage.estimate();
+      const mb=((estimate.usage || 0)/1048576).toFixed(1);
+      host.textContent=(persisted ? 'Persistent storage granted' : 'Browser-managed storage')+' · '+mb+' MB used by this site';
+    } catch (_) { host.textContent='Storage status is unavailable in this browser.'; }
+  }
+  $('peopleForm').onsubmit=e => {
+    e.preventDefault();
+    const name=$('rosterName').value.trim(), group=$('rosterGroup').value.trim();
+    if (!name) return;
+    data.people=data.people || [];
+    if (data.people.some(p => p.name.toLowerCase()===name.toLowerCase() && p.group.toLowerCase()===group.toLowerCase())) {
+      notify('This person is already in that group.'); return;
+    }
+    data.people.push({id:id(),name,group}); save('Added roster entry'); $('peopleForm').reset(); renderPeople();
+  };
+  $('addRoster').onclick=() => {
+    const s=find(); if (!s) return;
+    const group=(s.course || '').toLowerCase();
+    const people=(data.people || []).filter(p => !p.group || p.group.toLowerCase()===group);
+    let added=0;
+    people.forEach(p => {
+      if (!s.records.some(r => r.name.toLowerCase()===p.name.toLowerCase())) {
+        s.records.push({name:p.name,status:(data.preferences || {}).status || 'Present'}); added++;
+      }
+    });
+    if (added) { save('Added roster to session'); renderDetail(s); }
+    notify(added ? added+' records added.' : 'No new matching roster entries. Add people under People first.');
+  };
+  $('archiveSession').onclick=() => {
+    const s=find(); if (!s) return;
+    s.archived=!s.archived;
+    save(s.archived ? 'Archived session' : 'Restored session');
+    if (s.archived) { selected=''; $('includeArchived').checked=true; }
+    renderSessions(); notify(s.archived ? 'Session archived. Find it under Show archived.' : 'Session restored.');
+  };
+  $('includeArchived').onchange=renderSessions;
+  $('preferencesForm').onsubmit=e => {
+    e.preventDefault();
+    data.preferences={mode:$('workspaceMode').value,name:$('workspaceName').value.trim(),
+      group:$('defaultGroup').value.trim(),host:$('defaultHost').value.trim(),
+      category:$('defaultCategory').value.trim(),time:$('defaultTime').value,status:$('defaultStatus').value};
+    save('Updated workspace settings'); show('settings'); notify('Settings saved.');
+  };
+  $('persistStorage').onclick=async () => {
+    try {
+      const granted=await navigator.storage.persist();
+      notify(granted ? 'Persistent storage granted.' : 'Browser did not grant persistent storage. Keep a backup.');
+    } catch (_) { notify('Persistent storage is unavailable in this browser.'); }
+    updateStorageInfo();
+  };
+  $('backupExport').onclick=() => {
+    const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob), a=element('a');
+    a.href=url; a.download='taproll-backup-'+today()+'.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  };
+  $('backupImport').onchange=async e => {
+    const file=e.target.files[0]; if (!file) return;
+    try {
+      const incoming=JSON.parse(await file.text());
+      if (!incoming || !Array.isArray(incoming.sessions) || incoming.sessions.some(s =>
+        !s || typeof s.id!=='string' || typeof s.name!=='string' || typeof s.date!=='string' ||
+        !Array.isArray(s.records) || s.records.some(r => !r || typeof r.name!=='string' || !statuses.includes(r.status)))) {
+        throw Error('This is not a valid TapRoll backup.');
+      }
+      if (!confirm('Merge this backup into your workspace? Existing sessions will be kept.')) return;
+      const ids=new Set(data.sessions.map(s => s.id));
+      let count=0;
+      incoming.sessions.forEach(s => { if (!ids.has(s.id)) { data.sessions.push(s); ids.add(s.id); count++; } });
+      data.people=data.people || [];
+      if (Array.isArray(incoming.people)) incoming.people.forEach(p => {
+        if (p && typeof p.name==='string' && typeof p.group==='string' &&
+          !data.people.some(q => q.name.toLowerCase()===p.name.toLowerCase() && q.group.toLowerCase()===p.group.toLowerCase())) {
+          data.people.push({id:id(),name:p.name,group:p.group});
+        }
+      });
+      if (!data.preferences && incoming.preferences && typeof incoming.preferences==='object') data.preferences=incoming.preferences;
+      save('Imported backup'); renderSettings(); notify(count+' sessions imported.');
+    } catch (err) { notify(err.message || 'Could not read backup.'); }
+    finally { e.target.value=''; }
+  };
+
+
   async function boot() {
     await loadWorkspace();
   try {

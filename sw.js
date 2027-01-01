@@ -1,4 +1,4 @@
-const CACHE = 'taproll-shell-v1';
+const CACHE = 'taproll-shell-v2';
 const SHELL = ['/', '/roll-studio.css', '/roll-studio.js', '/pwa.css', '/pwa.js', '/manifest.webmanifest', '/taproll-180.png', '/taproll-192.png', '/taproll-512.png'];
 const QR = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 self.addEventListener('install', event => {
