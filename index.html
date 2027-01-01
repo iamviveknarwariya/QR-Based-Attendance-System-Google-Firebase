@@ -16,11 +16,11 @@
 <button data-view="overview" class="selected"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></span> Overview</button>
 <button data-view="sessions"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h4m-4 3h7"/></svg></span> Sessions</button>
 <button data-view="reports"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 17v-5m5 5V5m5 12V9"/></svg></span> Reports</button>
-</nav>
-<div class="rail-bottom"><span class="local-dot"></span> Free local workspace</div>
+<button data-view="people"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/></svg></span> People</button><button data-view="settings"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2" fill="currentColor"/><circle cx="16" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg></span> Settings</button></nav>
+<div class="rail-bottom"><span class="local-dot"></span> <span id="workspaceBadge">Free local workspace</span></div>
 </aside>
 <main class="main">
-<header class="bar"><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="bar-actions"><button type="button" class="button secondary" id="appInstall">Install app</button><button class="button primary" id="newSession">＋ New session</button></div></header>
+<header class="bar"><div class="breadcrumb"><strong id="workspaceCrumb">Workspace</strong> <span>/</span> <b id="crumb">Overview</b></div><div class="bar-actions"><button type="button" class="button secondary" id="appInstall">Install app</button><button class="button primary" id="newSession">＋ New session</button></div></header>
 <div class="page">
 <section id="overview" class="view active">
 <div class="heading"><div><span class="eyebrow">ATTENDANCE STUDIO</span><h1>Workspace overview</h1><p>All courses and attendance in one place.</p></div></div>
@@ -34,24 +34,41 @@
 <div class="notice"><b>Local preview</b><span>All features are free in this local preview. Records stay in this browser; QR check-ins return a receipt you can import.</span></div>
 </section>
 <section id="sessions" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Sessions</h1><p>Create sessions and manage attendance.</p></div></div>
-<div class="card"><div class="card-head"><h2>Session list</h2><input id="sessionSearch" type="search" placeholder="Search sessions" aria-label="Search sessions"></div><div id="sessionList"></div></div>
-<div id="sessionDetail" class="card detail" hidden><div class="card-head"><div><span class="eyebrow">SESSION</span><h2 id="detailTitle"></h2><p id="detailDate"></p></div><button class="button secondary" id="showQr">Show QR</button></div>
+<div class="card"><div class="card-head"><h2>Session list</h2><input id="sessionSearch" type="search" placeholder="Search sessions" aria-label="Search sessions"></div><label class="archive-filter"><input type="checkbox" id="includeArchived"> Show archived sessions</label><div id="sessionList"></div></div>
+<div id="sessionDetail" class="card detail" hidden><div class="card-head"><div><span class="eyebrow">SESSION</span><h2 id="detailTitle"></h2><p id="detailDate"></p></div><div class="actions"><button class="button secondary" id="archiveSession">Archive</button><button class="button secondary" id="showQr">Show QR</button></div></div>
+<button class="button secondary" id="addRoster">Add matching roster</button>
 <form id="addPerson" class="inline-form"><label>Person name<input id="person" maxlength="100" required placeholder="Enter a name"></label><button class="button primary">Add record</button></form>
 <div class="table-wrap"><table><thead><tr><th>Person</th><th>Status</th></tr></thead><tbody id="detailRows"></tbody></table></div>
 <form id="importForm" class="inline-form"><label>Check-in receipt<input id="receipt" placeholder="Paste receipt code" required></label><button class="button secondary">Import</button></form>
 </div></section>
 <section id="reports" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Reports</h1><p>Review and export attendance records.</p></div></div>
 <div class="card"><div class="card-head"><h2>Attendance report</h2><div class="actions"><button id="exportCsv" class="button secondary">Export CSV</button><button id="exportXlsx" class="button secondary">Excel (.xlsx)</button><button id="printReport" class="button secondary">Print / PDF</button></div></div>
-<div class="filters"><label>Department<select id="departmentFilter"><option value="">All departments</option></select></label><label>Course<select id="courseFilter"><option value="">All courses</option></select></label><label>Lecturer<select id="lecturerFilter"><option value="">All lecturers</option></select></label><label>Session<select id="reportFilter"><option value="">All sessions</option></select></label></div>
-<div class="table-wrap"><table><thead><tr><th>Course</th><th>Lecturer</th><th>Department</th><th>Session</th><th>Date</th><th>Person</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
-<div class="card"><div class="card-head"><div><span class="eyebrow">ANALYTICS</span><h2>Lecturer summary</h2></div></div><div class="table-wrap"><table><thead><tr><th>Lecturer</th><th>Sessions</th><th>Records</th><th>Attendance rate</th></tr></thead><tbody id="analyticsRows"></tbody></table></div></div></section>
+<div class="filters"><label>Category<select id="departmentFilter"><option value="">All categories</option></select></label><label>Course<select id="courseFilter"><option value="">All courses</option></select></label><label>Host<select id="lecturerFilter"><option value="">All hosts</option></select></label><label>Session<select id="reportFilter"><option value="">All sessions</option></select></label></div>
+<div class="table-wrap"><table><thead><tr><th>Course</th><th>Host</th><th>Category</th><th>Session</th><th>Date</th><th>Person</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+<div class="card"><div class="card-head"><div><span class="eyebrow">ANALYTICS</span><h2>Host summary</h2></div></div><div class="table-wrap"><table><thead><tr><th>Host</th><th>Sessions</th><th>Records</th><th>Attendance rate</th></tr></thead><tbody id="analyticsRows"></tbody></table></div></div></section>
+<section id="people" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>People</h1><p>Maintain reusable rosters for teams, classes or any group.</p></div></div>
+<div class="card"><h2>Add a person</h2><form id="peopleForm" class="inline-form"><label>Name<input id="rosterName" required maxlength="100"></label><label>Group (optional)<input id="rosterGroup" maxlength="100" placeholder="Matches session group"></label><button class="button primary">Add to roster</button></form></div>
+<div class="card"><h2>Roster</h2><div id="peopleList"></div></div></section>
+<section id="settings" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Settings</h1><p>Personalize TapRoll for your own use or an organization.</p></div></div>
+<div class="card"><h2>Workspace preferences</h2><form id="preferencesForm" class="settings-form">
+<label>Workspace type<select id="workspaceMode"><option>Personal</option><option>Organization</option></select></label>
+<label>Workspace name<input id="workspaceName" maxlength="100" placeholder="Optional"></label>
+<label>Default group<input id="defaultGroup" maxlength="100" placeholder="Optional"></label>
+<label>Default host<input id="defaultHost" maxlength="100" placeholder="Optional"></label>
+<label>Default category<input id="defaultCategory" maxlength="100" placeholder="Optional"></label>
+<label>Default start time<input id="defaultTime" type="time"></label><label>Default attendance status<select id="defaultStatus"><option>Present</option><option>Late</option><option>Absent</option><option>Excused</option></select></label>
+<button class="button primary">Save preferences</button></form></div>
+<div class="card"><h2>Device storage</h2><p>Attendance stays in this browser on this device. Browsers may clear site data or remove it when storage is low. Uninstalling the app may leave browser data behind.</p>
+<p id="storageInfo"></p><div class="actions"><button class="button secondary" id="persistStorage">Request persistent storage</button><button class="button secondary" id="backupExport">Download backup</button><label class="button secondary file-button">Import backup<input type="file" id="backupImport" accept=".json,application/json"></label></div>
+<p>Backups include attendance and names. Keep them in a safe place. Import merges new sessions and roster entries.</p></div>
+<div class="card"><h2>Activity history</h2><div id="activityList"></div></div></section>
 <section id="checkin" class="view"><div class="heading"><div><span class="eyebrow">SESSION CHECK-IN</span><h1 id="checkinTitle">Check in</h1><p id="checkinDate"></p></div></div>
 <div class="card"><form id="checkinForm"><label>Your name<input id="checkinName" required maxlength="100" autocomplete="name"></label><button class="button primary">Create receipt</button></form><div id="receiptResult" hidden><p>Copy this receipt and share it with the session host.</p><textarea id="receiptCode" readonly aria-label="Receipt code"></textarea><button id="copyReceipt" class="button secondary">Copy receipt</button></div></div></section>
 <p id="message" role="status" class="message"></p>
 </div></main></div>
 <dialog id="sessionDialog"><form id="sessionForm"><div class="dialog-head"><h2>New session</h2><button type="button" class="close" data-close="sessionDialog" aria-label="Close">×</button></div>
-<label>Course or group<input id="courseName" required maxlength="100" placeholder="e.g. Design 101"></label><label>Lecturer or lead<input id="lecturerName" maxlength="100" placeholder="Optional"></label><label>Department<input id="departmentName" maxlength="100" placeholder="Optional"></label><label>Session name<input id="sessionName" required maxlength="100" placeholder="e.g. Morning training"></label>
-<label>Date<input id="sessionDate" type="date" required></label><button class="button primary">Create session</button></form></dialog>
+<label>Group or course<input id="courseName" required maxlength="100" placeholder="e.g. Design 101"></label><label>Host or lead<input id="lecturerName" maxlength="100" placeholder="Optional"></label><label>Category<input id="departmentName" maxlength="100" placeholder="Optional"></label><label>Session name<input id="sessionName" required maxlength="100" placeholder="e.g. Morning training"></label>
+<label>Date<input id="sessionDate" type="date" required></label><label>Start time (optional)<input id="sessionTime" type="time"></label><label>Repeat weekly<select id="sessionRepeat"><option value="1">No repeat</option><option value="4">4 sessions</option><option value="8">8 sessions</option></select></label><button class="button primary">Create session</button></form></dialog>
 <dialog id="qrDialog"><div class="dialog-head"><h2>Session QR</h2><button type="button" class="close" data-close="qrDialog" aria-label="Close">×</button></div>
 <div id="qrCode" class="qr-code"></div><p>Scan to create a check-in receipt. Import the receipt into this session.</p><input id="checkinLink" readonly aria-label="Check-in link"><button id="copyLink" class="button secondary">Copy link</button></dialog>
 <dialog id="installHelp"><div class="dialog-head"><h2>Install TapRoll</h2><button type="button" class="close" id="closeInstallHelp" aria-label="Close">×</button></div><p id="installInstructions"></p><button type="button" class="button primary" id="doneInstallHelp">Got it</button></dialog>
