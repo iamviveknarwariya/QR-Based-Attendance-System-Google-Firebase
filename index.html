@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5fa"><title>TapRoll Studio — Attendance workspace</title><link rel="stylesheet" href="roll-studio.css">
 <script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script defer src="roll-studio.js"></script></head>
-<body>
+<body inert>
 <div class="app-shell">
 <aside class="rail"><a class="brand" href="#overview" data-view="overview" aria-label="TapRoll overview"><span class="brand-mark">✓</span><span>TapRoll</span></a>
 <div class="rail-label">WORKSPACE</div>
@@ -10,20 +10,20 @@
 <button data-view="sessions"><span class="nav-icon">▤</span> Sessions</button>
 <button data-view="reports"><span class="nav-icon">▥</span> Reports</button>
 </nav>
-<div class="rail-bottom"><span class="local-dot"></span> Local workspace</div>
+<div class="rail-bottom"><span class="local-dot"></span> Free local workspace</div>
 </aside>
 <main class="main">
 <header class="bar"><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><button class="button primary" id="newSession">＋ New session</button></header>
 <div class="page">
 <section id="overview" class="view active">
-<div class="heading"><div><span class="eyebrow">ATTENDANCE STUDIO</span><h1>Workspace overview</h1><p>Your sessions and attendance at a glance.</p></div></div>
+<div class="heading"><div><span class="eyebrow">ATTENDANCE STUDIO</span><h1>Workspace overview</h1><p>All courses and attendance in one place.</p></div></div>
 <div class="stats">
 <article><span>Sessions</span><strong id="totalSessions">0</strong><small>All sessions</small></article>
 <article><span>Present</span><strong id="totalPresent">0</strong><small>Recorded check-ins</small></article>
 <article><span>Attendance rate</span><strong id="rate">—</strong><small>Present and late</small></article>
 </div>
 <div class="card"><div class="card-head"><div><span class="eyebrow">ACTIVITY</span><h2>Recent sessions</h2></div><button class="text-button" data-view="sessions">View all →</button></div><div id="recent"></div></div>
-<div class="notice"><b>Local preview</b><span>Records stay in this browser. QR check-ins on other devices return a receipt you can import.</span></div>
+<div class="notice"><b>Local preview</b><span>All features are free in this local preview. Records stay in this browser; QR check-ins return a receipt you can import.</span></div>
 </section>
 <section id="sessions" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Sessions</h1><p>Create sessions and manage attendance.</p></div></div>
 <div class="card"><div class="card-head"><h2>Session list</h2><input id="sessionSearch" type="search" placeholder="Search sessions" aria-label="Search sessions"></div><div id="sessionList"></div></div>
@@ -33,15 +33,16 @@
 <form id="importForm" class="inline-form"><label>Check-in receipt<input id="receipt" placeholder="Paste receipt code" required></label><button class="button secondary">Import</button></form>
 </div></section>
 <section id="reports" class="view"><div class="heading"><div><span class="eyebrow">WORKSPACE</span><h1>Reports</h1><p>Review and export attendance records.</p></div></div>
-<div class="card"><div class="card-head"><h2>Attendance report</h2><div class="actions"><button id="exportCsv" class="button secondary">Export CSV</button><button id="printReport" class="button secondary">Print / PDF</button></div></div>
-<label class="filter">Session<select id="reportFilter"><option value="">All sessions</option></select></label>
-<div class="table-wrap"><table><thead><tr><th>Session</th><th>Date</th><th>Person</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table></div></div></section>
+<div class="card"><div class="card-head"><h2>Attendance report</h2><div class="actions"><button id="exportCsv" class="button secondary">Export CSV</button><button id="exportXlsx" class="button secondary">Excel (.xlsx)</button><button id="printReport" class="button secondary">Print / PDF</button></div></div>
+<div class="filters"><label>Department<select id="departmentFilter"><option value="">All departments</option></select></label><label>Course<select id="courseFilter"><option value="">All courses</option></select></label><label>Lecturer<select id="lecturerFilter"><option value="">All lecturers</option></select></label><label>Session<select id="reportFilter"><option value="">All sessions</option></select></label></div>
+<div class="table-wrap"><table><thead><tr><th>Course</th><th>Lecturer</th><th>Department</th><th>Session</th><th>Date</th><th>Person</th><th>Status</th></tr></thead><tbody id="reportRows"></tbody></table></div></div>
+<div class="card"><div class="card-head"><div><span class="eyebrow">ANALYTICS</span><h2>Lecturer summary</h2></div></div><div class="table-wrap"><table><thead><tr><th>Lecturer</th><th>Sessions</th><th>Records</th><th>Attendance rate</th></tr></thead><tbody id="analyticsRows"></tbody></table></div></div></section>
 <section id="checkin" class="view"><div class="heading"><div><span class="eyebrow">SESSION CHECK-IN</span><h1 id="checkinTitle">Check in</h1><p id="checkinDate"></p></div></div>
 <div class="card"><form id="checkinForm"><label>Your name<input id="checkinName" required maxlength="100" autocomplete="name"></label><button class="button primary">Create receipt</button></form><div id="receiptResult" hidden><p>Copy this receipt and share it with the session host.</p><textarea id="receiptCode" readonly aria-label="Receipt code"></textarea><button id="copyReceipt" class="button secondary">Copy receipt</button></div></div></section>
 <p id="message" role="status" class="message"></p>
 </div></main></div>
 <dialog id="sessionDialog"><form id="sessionForm"><div class="dialog-head"><h2>New session</h2><button type="button" class="close" data-close="sessionDialog" aria-label="Close">×</button></div>
-<label>Session name<input id="sessionName" required maxlength="100" placeholder="e.g. Morning training"></label>
+<label>Course or group<input id="courseName" required maxlength="100" placeholder="e.g. Design 101"></label><label>Lecturer or lead<input id="lecturerName" maxlength="100" placeholder="Optional"></label><label>Department<input id="departmentName" maxlength="100" placeholder="Optional"></label><label>Session name<input id="sessionName" required maxlength="100" placeholder="e.g. Morning training"></label>
 <label>Date<input id="sessionDate" type="date" required></label><button class="button primary">Create session</button></form></dialog>
 <dialog id="qrDialog"><div class="dialog-head"><h2>Session QR</h2><button type="button" class="close" data-close="qrDialog" aria-label="Close">×</button></div>
 <div id="qrCode" class="qr-code"></div><p>Scan to create a check-in receipt. Import the receipt into this session.</p><input id="checkinLink" readonly aria-label="Check-in link"><button id="copyLink" class="button secondary">Copy link</button></dialog>
