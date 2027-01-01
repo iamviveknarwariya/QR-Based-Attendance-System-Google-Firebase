@@ -37,18 +37,40 @@
     clearTimeout(notify.timer);
     notify.timer = setTimeout(() => $('message').classList.remove('visible'), 4000);
   }
+  let snapshotDay='';
+  function storeDailySnapshot(snapshot) {
+    const day=today();
+    if (snapshotDay===day) return;
+    if (database) {
+      try {
+        const tx=database.transaction('workspace','readwrite'), store=tx.objectStore('workspace');
+        const request=store.get('daily-backup');
+        request.onsuccess=() => {
+          if (!request.result || request.result.day!==day) store.put({day,workspace:JSON.parse(snapshot)},'daily-backup');
+        };
+        tx.oncomplete=() => { snapshotDay=day; };
+      } catch (_) { /* The main workspace remains saved. */ }
+    } else {
+      try {
+        const old=JSON.parse(localStorage.getItem(key+'-daily') || 'null');
+        if (!old || old.day!==day) localStorage.setItem(key+'-daily',JSON.stringify({day,workspace:JSON.parse(snapshot)}));
+        snapshotDay=day;
+      } catch (_) {}
+    }
+  }
   function save(action = "Updated attendance") {
     data.activity=[{action,time:Date.now()},...(data.activity || [])].slice(0,1000);
     data.updatedAt=Date.now();
     const snapshot=JSON.stringify(data);
     const fallback=() => {
-      try { localStorage.setItem(key,snapshot); }
+      try { localStorage.setItem(key,snapshot); storeDailySnapshot(snapshot); }
       catch (_) { notify('Browser storage is unavailable. Changes may be lost on reload.'); }
     };
     if (!database) { fallback(); return; }
     try {
       const tx=database.transaction('workspace','readwrite');
       tx.objectStore('workspace').put(JSON.parse(snapshot),'data');
+      tx.oncomplete=() => storeDailySnapshot(snapshot);
       tx.onerror=() => { database=null; fallback(); };
       tx.onabort=() => { database=null; fallback(); };
     } catch (_) { database=null; fallback(); }
@@ -135,6 +157,9 @@
     $('totalPresent').textContent = present;
     $('rate').textContent = rows.length ? Math.round(attended / rows.length * 100) + '%' : '—';
     renderTrend();
+    const live=data.sessions.filter(s => s.state==='live' && !s.archived);
+    $('liveCard').hidden=!live.length;
+    $('liveList').replaceChildren(...live.map(sessionButton));
     const host = $('recent');
     host.replaceChildren();
     if (!data.sessions.length) empty(host, 'No sessions yet', 'Create a session to start recording attendance.', true);
@@ -150,26 +175,31 @@
     $('sessionDetail').hidden = !s;
     if (s) {
       $('detailTitle').textContent = s.name;
+      $('sessionState').textContent=s.state==='live' ? 'End session' : s.state==='ended' ? 'Restart session' : 'Start session';
+      $('sessionState').hidden=Boolean(s.archived);
       $('archiveSession').textContent=s.archived ? 'Restore session' : 'Archive';
       $('detailDate').textContent = dateLabel(s.date)+(s.time ? ' · '+s.time : '');
       renderDetail(s);
     }
   }
   function renderDetail(s) {
-    const body = $('detailRows');
-    body.replaceChildren();
+    const body=$('detailRows'); body.replaceChildren();
     (s.records || []).forEach(r => {
-      const tr = element('tr'), name = element('td',r.name), cell = element('td'), select = element('select');
-      select.setAttribute('aria-label','Attendance status for ' + r.name);
-      statuses.forEach(status => { const o = element('option',status); o.value=status; select.append(o); });
-      select.value = r.status;
-      select.onchange = () => { r.status=select.value; save('Corrected attendance status'); renderOverview(); };
-      cell.append(select); tr.append(name,cell); body.append(tr);
+      const tr=element('tr'), name=element('td',r.name+(r.number ? ' · '+r.number : '')), cell=element('td'), select=element('select');
+      select.setAttribute('aria-label','Attendance status for '+r.name);
+      statuses.forEach(status => { const o=element('option',status); o.value=status; select.append(o); });
+      select.value=r.status;
+      select.onchange=() => { r.status=select.value; save('Corrected attendance status'); renderOverview(); };
+      cell.append(select);
+      const actions=element('td',null,'row-actions');
+      const edit=element('button','Edit','text-button'); edit.onclick=() => openEditor(r,'record');
+      const remove=element('button','Remove','text-button'); remove.onclick=() => {
+        if (!confirm('Remove this attendance record?')) return;
+        s.records=s.records.filter(item => item!==r); save('Removed attendance record'); renderDetail(s); renderOverview();
+      };
+      actions.append(edit,remove); tr.append(name,cell,actions); body.append(tr);
     });
-    if (!s.records.length) {
-      const tr = element('tr'), td = element('td','No attendance records yet.');
-      td.colSpan=2; tr.append(td); body.append(tr);
-    }
+    if (!s.records.length) { const tr=element('tr'), td=element('td','No attendance records yet.'); td.colSpan=3; tr.append(td); body.append(tr); }
   }
   function renderReports() {
     const filter = $('reportFilter'), previous = filter.value;
@@ -190,10 +220,20 @@
   }
   function filteredSessions() {
     const session=$('reportFilter').value, course=$('courseFilter').value, lecturer=$('lecturerFilter').value, department=$('departmentFilter').value;
-    return data.sessions.filter(s => (!session || s.id===session) && (!course || s.course===course) && (!lecturer || s.lecturer===lecturer) && (!department || s.department===department));
+    const from=$('reportFrom').value, to=$('reportTo').value;
+    return data.sessions.filter(s => (!from || s.date>=from) && (!to || s.date<=to) && (!session || s.id===session) && (!course || s.course===course) && (!lecturer || s.lecturer===lecturer) && (!department || s.department===department));
   }
   function reportRows() {
-    return filteredSessions().flatMap(s => (s.records || []).map(r => [s.course || s.name,s.lecturer || '—',s.department || '—',s.name,s.date,r.name,r.status]));
+    const from=$('reportFrom').value, to=$('reportTo').value, status=$('statusFilter').value;
+    return filteredSessions().filter(s => (!from || s.date>=from) && (!to || s.date<=to))
+      .flatMap(s => (s.records || []).filter(r => !status || r.status===status)
+        .map(r => [s.course || s.name,s.lecturer || '—',s.department || '—',s.name,s.date,r.name,r.number || '',r.status]));
+  }
+  function exportTable() {
+    const rows=reportRows();
+    return $('exportLayout').value==='simple'
+      ? [['Name','ID','Status'],...rows.map(r => [r[5],r[6],r[7]])]
+      : [['Group','Host','Category','Session','Date','Name','ID','Status'],...rows];
   }
   function renderAnalytics() {
     const body=$('analyticsRows'), groups=new Map();
@@ -217,10 +257,11 @@
     rows.forEach(values => {
       const tr = element('tr'); values.forEach(v => tr.append(element('td',v))); body.append(tr);
     });
-    if (!rows.length) { const tr=element('tr'),td=element('td','No records to report.');td.colSpan=7;tr.append(td);body.append(tr); }
+    if (!rows.length) { const tr=element('tr'),td=element('td','No records to report.');td.colSpan=8;tr.append(td);body.append(tr); }
     renderAnalytics();
   }
   function openSession() {
+    fillSuggestions();
     $('sessionForm').reset();
     const prefs=data.preferences || {};
     $('courseName').value=prefs.group || '';
@@ -308,14 +349,13 @@
     });
   }
   function exportExcel() {
-    const url=URL.createObjectURL(makeWorkbook([reportHeaders(),...reportRows()]));
+    const url=URL.createObjectURL(makeWorkbook(exportTable()));
     const a=element('a');a.href=url;a.download='taproll-attendance.xlsx';a.click();
     setTimeout(() => URL.revokeObjectURL(url),1000);
   }
-  const reportHeaders = () => ['Course','Lecturer','Department','Session','Date','Person','Status'];
   function exportCsv() {
     const quote = value => '"' + String(value).replace(/"/g,'""') + '"';
-    const csv = [reportHeaders(), ...reportRows()].map(row => row.map(quote).join(',')).join('\r\n');
+    const csv = exportTable().map(row => row.map(quote).join(',')).join('\r\n');
     const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
     const a=element('a');a.href=url;a.download='taproll-attendance.csv';a.click();
     setTimeout(() => URL.revokeObjectURL(url),1000);
@@ -356,7 +396,7 @@
       addRecord(s, String(receipt.name || ''));$('receipt').value='';notify('Receipt imported.');
     } catch (err) { notify(err.message || 'Invalid receipt.'); }
   };
-  ['reportFilter','courseFilter','lecturerFilter','departmentFilter'].forEach(id => $(id).onchange=renderReportRows);
+  ['reportFilter','courseFilter','lecturerFilter','departmentFilter','reportFrom','reportTo','statusFilter'].forEach(id => $(id).onchange=renderReportRows);
   $('exportCsv').onclick=exportCsv;
   $('exportXlsx').onclick=exportExcel;
   $('printReport').onclick=() => window.print();
@@ -367,22 +407,25 @@
   };
   $('copyReceipt').onclick=() => copy($('receiptCode').value,$('receiptCode'));
   function renderPeople() {
-    const host=$('peopleList'), people=data.people || [];
+    const host=$('peopleList'), query=$('peopleSearch').value.trim().toLowerCase();
+    const people=(data.people || []).filter(p => [p.name,p.group,p.number].filter(Boolean).join(' ').toLowerCase().includes(query));
     host.replaceChildren();
-    if (!people.length) { empty(host,'No people yet','Add people to reuse them in sessions.',false); return; }
+    if (!people.length) { empty(host,query ? 'No matching people' : 'No people yet',query ? 'Try a different search.' : 'Add people to reuse them in sessions.',false); return; }
     people.forEach(person => {
       const row=element('div',null,'session-row'), info=element('span',null,'row-text');
-      info.append(element('b',person.name),element('small',person.group || 'No group'));
-      const remove=element('button','Remove','button secondary');
+      info.append(element('b',person.name),element('small',[person.group || 'No group',person.number].filter(Boolean).join(' · ')));
+      const edit=element('button','Edit','text-button'); edit.onclick=() => openEditor(person,'person');
+      const remove=element('button','Remove','text-button');
       remove.onclick=() => {
         if (!confirm('Remove this person from the reusable roster? Existing attendance stays unchanged.')) return;
         data.people=data.people.filter(p => p.id!==person.id);
         save('Removed roster entry'); renderPeople();
       };
-      row.append(info,remove); host.append(row);
+      row.append(info,edit,remove); host.append(row);
     });
   }
   function renderSettings() {
+    fillSuggestions(); renderDirectory();
     const prefs=data.preferences || {};
     $('workspaceMode').value=prefs.mode || 'Personal';
     $('workspaceName').value=prefs.name || '';
@@ -419,7 +462,7 @@
     if (data.people.some(p => p.name.toLowerCase()===name.toLowerCase() && p.group.toLowerCase()===group.toLowerCase())) {
       notify('This person is already in that group.'); return;
     }
-    data.people.push({id:id(),name,group}); save('Added roster entry'); $('peopleForm').reset(); renderPeople();
+    data.people.push({id:id(),name,group,number:$('rosterNumber').value.trim()}); save('Added roster entry'); $('peopleForm').reset(); renderPeople();
   };
   $('addRoster').onclick=() => {
     const s=find(); if (!s) return;
@@ -428,7 +471,7 @@
     let added=0;
     people.forEach(p => {
       if (!s.records.some(r => r.name.toLowerCase()===p.name.toLowerCase())) {
-        s.records.push({name:p.name,status:(data.preferences || {}).status || 'Present'}); added++;
+        s.records.push({name:p.name,number:p.number || '',status:(data.preferences || {}).status || 'Present'}); added++;
       }
     });
     if (added) { save('Added roster to session'); renderDetail(s); }
@@ -479,7 +522,7 @@
       if (Array.isArray(incoming.people)) incoming.people.forEach(p => {
         if (p && typeof p.name==='string' && typeof p.group==='string' &&
           !data.people.some(q => q.name.toLowerCase()===p.name.toLowerCase() && q.group.toLowerCase()===p.group.toLowerCase())) {
-          data.people.push({id:id(),name:p.name,group:p.group});
+          data.people.push({id:id(),name:p.name,group:p.group,number:typeof p.number==='string' ? p.number : ''});
         }
       });
       if (!data.preferences && incoming.preferences && typeof incoming.preferences==='object') data.preferences=incoming.preferences;
@@ -489,8 +532,112 @@
   };
 
 
+  let editTarget=null;
+  function openEditor(target, kind) {
+    editTarget={target,kind};
+    $('editName').value=target.name || '';
+    $('editNumber').value=target.number || '';
+    $('editGroup').value=target.group || '';
+    $('editGroupLabel').hidden=kind!=='person';
+    $('editDialog').showModal();
+    $('editName').focus();
+  }
+  $('editForm').onsubmit=e => {
+    e.preventDefault();
+    if (!editTarget) return;
+    const {target,kind}=editTarget, name=$('editName').value.trim();
+    if (!name) return;
+    const group=$('editGroup').value.trim();
+    if (kind==='person' && (data.people || []).some(p => p!==target &&
+      p.name.toLowerCase()===name.toLowerCase() && p.group.toLowerCase()===group.toLowerCase())) {
+      notify('This person already exists in that group.'); return;
+    }
+    target.name=name; target.number=$('editNumber').value.trim();
+    if (kind==='person') target.group=group;
+    save(kind==='person' ? 'Corrected roster details' : 'Corrected attendance details');
+    $('editDialog').close(); editTarget=null;
+    if (kind==='person') renderPeople(); else { const s=find(); if (s) renderDetail(s); renderOverview(); }
+    notify('Details saved.');
+  };
+  $('cancelEdit').onclick=() => { $('editDialog').close(); editTarget=null; };
+  function fillSuggestions() {
+    const directory=data.directory || {};
+    for (const [key,field,list] of [['groups','course','groupChoices'],['categories','department','categoryChoices'],['hosts','lecturer','hostChoices']]) {
+      const host=$(list); host.replaceChildren();
+      const values=new Set([...(directory[key] || []),...data.sessions.map(s => s[field]).filter(Boolean)]);
+      if (key==='groups') (data.people || []).forEach(p => { if (p.group) values.add(p.group); });
+      [...values].sort().forEach(value => { const option=element('option'); option.value=value; host.append(option); });
+    }
+  }
+  function renderDirectory() {
+    const host=$('directoryList'), key=$('directoryType').value;
+    host.replaceChildren();
+    const values=(data.directory || {})[key] || [];
+    if (!values.length) host.append(element('p','No saved entries yet.'));
+    values.forEach(value => {
+      const row=element('div',null,'session-row'), name=element('span',value,'row-text');
+      const remove=element('button','Remove','button secondary');
+      remove.onclick=() => {
+        data.directory[key]=values.filter(v => v!==value);
+        save('Removed directory suggestion'); renderDirectory();
+      };
+      row.append(name,remove); host.append(row);
+    });
+    fillSuggestions();
+  }
+  $('directoryType').onchange=renderDirectory;
+  $('directoryForm').onsubmit=e => {
+    e.preventDefault();
+    const key=$('directoryType').value, value=$('directoryName').value.trim();
+    if (!value) return;
+    data.directory=data.directory || {};
+    const values=data.directory[key] || [];
+    if (values.some(v => v.toLowerCase()===value.toLowerCase())) { notify('Already listed.'); return; }
+    data.directory[key]=[...values,value]; save('Added directory suggestion');
+    $('directoryName').value=''; renderDirectory();
+  };
+  $('sessionState').onclick=() => {
+    const s=find(); if (!s) return;
+    s.state=s.state==='live' ? 'ended' : 'live';
+    save(s.state==='live' ? 'Started session' : 'Ended session');
+    renderSessions(); renderOverview();
+    notify(s.state==='live' ? 'Session started.' : 'Session ended. Attendance remains editable.');
+  };
+  $('peopleSearch').oninput=renderPeople;
+  $('guideSession').onclick=openSession;
+  $('reportFrom').onchange=renderReportRows;
+  $('reportTo').onchange=renderReportRows;
+  $('statusFilter').onchange=renderReportRows;
+  $('archiveForm').onsubmit=e => {
+    e.preventDefault();
+    const before=$('archiveBefore').value;
+    if (!before) return;
+    const matches=data.sessions.filter(s => !s.archived && s.date<before);
+    if (!matches.length) { notify('No sessions match that date.'); return; }
+    if (!confirm('Archive '+matches.length+' sessions? They can be restored from Sessions.')) return;
+    matches.forEach(s => { s.archived=true; if (s.state==='live') s.state='ended'; });
+    selected=''; save('Archived older sessions'); $('archiveForm').reset();
+    notify(matches.length+' sessions archived.');
+  };
+  $('dailyBackup').onclick=async () => {
+    try {
+      let backup;
+      if (database) {
+        backup=await new Promise((resolve,reject) => {
+          const request=database.transaction('workspace','readonly').objectStore('workspace').get('daily-backup');
+          request.onsuccess=() => resolve(request.result);
+          request.onerror=() => reject(request.error);
+        });
+      } else backup=JSON.parse(localStorage.getItem(key+'-daily') || 'null');
+      if (!backup || !backup.workspace) { notify('No daily snapshot is available yet.'); return; }
+      const url=URL.createObjectURL(new Blob([JSON.stringify(backup.workspace,null,2)],{type:'application/json'}));
+      const a=element('a'); a.href=url; a.download='taproll-snapshot-'+backup.day+'.json'; a.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+    } catch (_) { notify('Could not read the daily snapshot.'); }
+  };
   async function boot() {
     await loadWorkspace();
+    fillSuggestions();
   try {
     if (location.hash.startsWith('#checkin=')) {
       const candidate=JSON.parse(decodeURIComponent(location.hash.slice(9)));
