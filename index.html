@@ -6,9 +6,9 @@
 <aside class="rail"><a class="brand" href="#overview" data-view="overview" aria-label="TapRoll overview"><span class="brand-mark">✓</span><span>TapRoll</span></a>
 <div class="rail-label">WORKSPACE</div>
 <nav class="main-nav" aria-label="Workspace navigation">
-<button data-view="overview" class="selected"><span class="nav-icon">◫</span> Overview</button>
-<button data-view="sessions"><span class="nav-icon">▤</span> Sessions</button>
-<button data-view="reports"><span class="nav-icon">▥</span> Reports</button>
+<button data-view="overview" class="selected"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg></span> Overview</button>
+<button data-view="sessions"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-14 4h4m-4 3h7"/></svg></span> Sessions</button>
+<button data-view="reports"><span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 17v-5m5 5V5m5 12V9"/></svg></span> Reports</button>
 </nav>
 <div class="rail-bottom"><span class="local-dot"></span> Free local workspace</div>
 </aside>
@@ -22,6 +22,7 @@
 <article><span>Present</span><strong id="totalPresent">0</strong><small>Recorded check-ins</small></article>
 <article><span>Attendance rate</span><strong id="rate">—</strong><small>Present and late</small></article>
 </div>
+<section class="card trend-card" aria-labelledby="trendTitle"><div class="card-head"><div><span class="eyebrow">INSIGHTS</span><h2 id="trendTitle">Attendance trend</h2><p>Present and late records across your latest sessions.</p></div><span class="trend-key"><i></i> Attendance rate</span></div><div id="attendanceTrend" class="trend-chart"></div></section>
 <div class="card"><div class="card-head"><div><span class="eyebrow">ACTIVITY</span><h2>Recent sessions</h2></div><button class="text-button" data-view="sessions">View all →</button></div><div id="recent"></div></div>
 <div class="notice"><b>Local preview</b><span>All features are free in this local preview. Records stay in this browser; QR check-ins return a receipt you can import.</span></div>
 </section>

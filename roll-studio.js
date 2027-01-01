@@ -97,12 +97,38 @@
     }
     host.append(box);
   }
+  function renderTrend() {
+    const host=$('attendanceTrend');
+    host.replaceChildren();
+    const sessions=[...data.sessions].sort((a,b) => a.date.localeCompare(b.date)).slice(-7);
+    if (!sessions.length) {
+      host.append(element('p','Create a session to see attendance trends.','trend-empty'));
+      return;
+    }
+    sessions.forEach(s => {
+      const records=s.records || [];
+      const count=records.filter(r => ['Present','Late'].includes(r.status)).length;
+      const rate=records.length ? Math.round(100*count/records.length) : null;
+      const row=element('div',null,'trend-row');
+      const name=element('span',s.name,'trend-name');
+      name.title=s.name;
+      const track=element('span',null,'trend-track');
+      const fill=element('span',null,'trend-fill');
+      fill.style.width=(rate || 0)+'%';
+      track.setAttribute('aria-hidden','true');
+      track.append(fill);
+      row.append(name,track,element('b',rate === null ? '—' : rate+'%','trend-value'));
+      row.setAttribute('aria-label',s.name+', '+(rate === null ? 'no records' : rate+' percent attendance'));
+      host.append(row);
+    });
+  }
   function renderOverview() {
     const rows = allRows(), present = rows.filter(r => r.status === 'Present').length;
     const attended = rows.filter(r => ['Present','Late'].includes(r.status)).length;
     $('totalSessions').textContent = data.sessions.length;
     $('totalPresent').textContent = present;
     $('rate').textContent = rows.length ? Math.round(attended / rows.length * 100) + '%' : '—';
+    renderTrend();
     const host = $('recent');
     host.replaceChildren();
     if (!data.sessions.length) empty(host, 'No sessions yet', 'Create a session to start recording attendance.', true);
