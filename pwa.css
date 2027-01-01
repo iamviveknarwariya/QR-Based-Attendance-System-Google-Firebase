@@ -3,3 +3,4 @@
 @media(max-width:760px){.swipe-hint{display:none}.install-banner{gap:8px;padding:8px 12px}.install-copy span{font-size:10px}.install-action{padding:8px 12px}.bar-actions{gap:5px}.bar-actions .button{font-size:12px;min-height:36px;padding:7px 9px}.breadcrumb{white-space:nowrap}}
 @media(max-width:390px){.breadcrumb span,.breadcrumb b{display:none}.install-copy strong{font-size:13px}.install-banner img{width:32px;height:32px}}
 @media print{.install-banner{display:none!important}}
+.update-banner{position:fixed;z-index:50;top:10px;left:50%;transform:translateX(-50%);width:min(480px,calc(100% - 20px));display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 13px;border-radius:14px;background:#fff;border:1px solid var(--line);box-shadow:0 8px 28px #261c3b26;font-size:13px}.update-banner[hidden]{display:none}.update-banner .button{white-space:nowrap}
