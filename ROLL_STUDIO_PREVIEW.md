@@ -1,7 +1,15 @@
 # TapRoll Studio preview
 
-This branch replaces the landing page with a local-first attendance studio. Create sessions, add records, change statuses, filter reports, export CSV, or print to PDF.
+All included features are free to use in this preview. There are no subscriptions, payment screens, plan limits or application-imposed course/student caps.
 
-Session QR links open a check-in receipt form. Share the resulting receipt with the host and import it into the matching session. Records are stored in the current browser only. There is no automatic cross-device sync or cloud persistence. QR rendering uses the qrcode-generator CDN and the link remains available if it cannot load.
+## Features
+- Course, lecturer and department session labels
+- Attendance records and status editing
+- QR check-in receipts imported by the session host
+- Course, department, lecturer and session filters
+- Lecturer summaries and attendance rates
+- CSV, Excel (.xlsx) and printable PDF reports
+- Browser-local history using IndexedDB, with localStorage fallback
 
-The existing Firebase integration and legacy pages are unchanged. Review this preview before merging. A shared production workspace would require a separate backend integration and end-to-end validation.
+## Limits
+Data remains in the current browser and is subject to browser storage limits. QR receipts do not sync automatically. Shared cloud history, organizational roles, university SSO and priority email support are not included. Existing Firebase integration and legacy pages remain unchanged.
