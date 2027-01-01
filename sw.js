@@ -1,5 +1,5 @@
-const CACHE = 'taproll-shell-v2';
-const SHELL = ['/', '/roll-studio.css', '/roll-studio.js', '/pwa.css', '/pwa.js', '/manifest.webmanifest', '/taproll-180.png', '/taproll-192.png', '/taproll-512.png'];
+const CACHE = 'taproll-shell-dev';
+const SHELL = ['/', '/roll-studio.css', '/roll-studio.js', '/pwa.css', '/pwa.js', '/updates.js', '/manifest.webmanifest', '/taproll-180.png', '/taproll-192.png', '/taproll-512.png'];
 const QR = 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js';
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -45,7 +45,7 @@ self.addEventListener('fetch', event => {
         const response = await fetch(request);
         if (response.ok) await cache.put(request, response.clone());
         return response;
-      } catch (_) { return (await cache.match(request)) || Response.error(); }
+      } catch (_) { return (await cache.match(request, {ignoreSearch:true})) || Response.error(); }
     })());
   }
 });
