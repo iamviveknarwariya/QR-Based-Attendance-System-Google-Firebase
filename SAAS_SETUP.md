@@ -1,4 +1,4 @@
-# ScanRoll setup
+# TapRoll setup
 
 The workspace uses the My First Project web configuration in `saas-config.js`. The legacy attendance pages share the same Firebase project.
 
