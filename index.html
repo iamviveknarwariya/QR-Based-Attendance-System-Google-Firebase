@@ -1,7 +1,14 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5fa"><title>TapRoll Studio — Attendance workspace</title><link rel="stylesheet" href="roll-studio.css">
-<script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script defer src="roll-studio.js"></script></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f5fa"><title>TapRoll Studio — Attendance workspace</title><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="taproll-180.png"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="stylesheet" href="roll-studio.css"><link rel="stylesheet" href="pwa.css">
+<script defer src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script><script defer src="roll-studio.js"></script><script defer src="pwa.js"></script></head>
 <body inert>
+<section id="installBanner" class="install-banner" aria-label="Install TapRoll" hidden>
+<img src="taproll-192.png" width="38" height="38" alt="">
+<div class="install-copy"><strong>Install TapRoll</strong><span>Open attendance from your home screen</span></div>
+<span class="swipe-hint">Swipe to dismiss</span>
+<button type="button" class="install-action" id="bannerInstall">Install</button>
+<button type="button" class="dismiss-install" id="dismissInstall" aria-label="Dismiss install reminder">×</button>
+</section>
 <div class="app-shell">
 <aside class="rail"><a class="brand" href="#overview" data-view="overview" aria-label="TapRoll overview"><span class="brand-mark">✓</span><span>TapRoll</span></a>
 <div class="rail-label">WORKSPACE</div>
@@ -13,7 +20,7 @@
 <div class="rail-bottom"><span class="local-dot"></span> Free local workspace</div>
 </aside>
 <main class="main">
-<header class="bar"><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><button class="button primary" id="newSession">＋ New session</button></header>
+<header class="bar"><div class="breadcrumb">Workspace <span>/</span> <b id="crumb">Overview</b></div><div class="bar-actions"><button type="button" class="button secondary" id="appInstall">Install app</button><button class="button primary" id="newSession">＋ New session</button></div></header>
 <div class="page">
 <section id="overview" class="view active">
 <div class="heading"><div><span class="eyebrow">ATTENDANCE STUDIO</span><h1>Workspace overview</h1><p>All courses and attendance in one place.</p></div></div>
@@ -47,4 +54,5 @@
 <label>Date<input id="sessionDate" type="date" required></label><button class="button primary">Create session</button></form></dialog>
 <dialog id="qrDialog"><div class="dialog-head"><h2>Session QR</h2><button type="button" class="close" data-close="qrDialog" aria-label="Close">×</button></div>
 <div id="qrCode" class="qr-code"></div><p>Scan to create a check-in receipt. Import the receipt into this session.</p><input id="checkinLink" readonly aria-label="Check-in link"><button id="copyLink" class="button secondary">Copy link</button></dialog>
+<dialog id="installHelp"><div class="dialog-head"><h2>Install TapRoll</h2><button type="button" class="close" id="closeInstallHelp" aria-label="Close">×</button></div><p id="installInstructions"></p><button type="button" class="button primary" id="doneInstallHelp">Got it</button></dialog>
 </body></html>
