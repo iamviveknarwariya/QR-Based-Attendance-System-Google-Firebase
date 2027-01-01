@@ -92,7 +92,7 @@
     const prefs=data.preferences || {};
     $('workspaceCrumb').textContent=prefs.name || 'Workspace';
     $('workspaceBadge').textContent=prefs.mode ? prefs.mode+' workspace' : 'Free local workspace';
-    $('crumb').textContent = view[0].toUpperCase() + view.slice(1);
+    $('crumb').textContent = ({overview:'Dashboard',sessions:'Attendance',people:'People',reports:'Reports',settings:'Settings',checkin:'Check-in'})[view] || view;
     $('newSession').hidden = view === 'checkin';
     if (view === 'overview') renderOverview();
     if (view === 'sessions') renderSessions();
@@ -112,7 +112,7 @@
     const text = element('span', null, 'row-text');
     text.append(element('b', s.name), element('small', (s.course || s.name) + ' · ' + dateLabel(s.date)));
     b.append(icon, text, element('span', (s.records || []).length + ' records', 'pill'), element('span','→','arrow'));
-    b.onclick = () => { selected = s.id; show('sessions'); };
+    b.onclick = () => { if (current!=='sessions') $('sessionScope').value=s.archived ? 'archived' : 'all'; selected=s.id; show('sessions'); };
     return b;
   }
   function empty(host, title, text, action) {
@@ -157,6 +157,7 @@
     $('totalPresent').textContent = present;
     $('rate').textContent = rows.length ? Math.round(attended / rows.length * 100) + '%' : '—';
     renderTrend();
+    $('quickGuide').open=!data.sessions.length;
     const live=data.sessions.filter(s => s.state==='live' && !s.archived);
     $('liveCard').hidden=!live.length;
     $('liveList').replaceChildren(...live.map(sessionButton));
@@ -168,7 +169,12 @@
   function renderSessions() {
     const host = $('sessionList'), q = $('sessionSearch').value.trim().toLowerCase();
     host.replaceChildren();
-    const matches = data.sessions.filter(s => ($('includeArchived').checked || !s.archived) && [s.name,s.course,s.lecturer,s.department].filter(Boolean).join(' ').toLowerCase().includes(q));
+    const scope=$('sessionScope').value || 'all';
+    const matches=data.sessions.filter(s => {
+      const visible=scope==='archived' ? s.archived : !s.archived &&
+        (scope==='today' ? s.date===today() : scope==='live' ? s.state==='live' : scope==='upcoming' ? s.date>today() : true);
+      return visible && [s.name,s.course,s.lecturer,s.department].filter(Boolean).join(' ').toLowerCase().includes(q);
+    });
     if (!matches.length) empty(host, q ? 'No matching sessions' : 'No sessions yet', q ? 'Try a different search.' : 'Create your first session.', !q);
     else matches.forEach(s => host.append(sessionButton(s)));
     const s = find();
@@ -223,11 +229,12 @@
     const from=$('reportFrom').value, to=$('reportTo').value;
     return data.sessions.filter(s => (!from || s.date>=from) && (!to || s.date<=to) && (!session || s.id===session) && (!course || s.course===course) && (!lecturer || s.lecturer===lecturer) && (!department || s.department===department));
   }
+  function reportEntries() {
+    const status=$('statusFilter').value;
+    return filteredSessions().flatMap(s => (s.records || []).filter(r => !status || r.status===status).map(r => ({s,r})));
+  }
   function reportRows() {
-    const from=$('reportFrom').value, to=$('reportTo').value, status=$('statusFilter').value;
-    return filteredSessions().filter(s => (!from || s.date>=from) && (!to || s.date<=to))
-      .flatMap(s => (s.records || []).filter(r => !status || r.status===status)
-        .map(r => [s.course || s.name,s.lecturer || '—',s.department || '—',s.name,s.date,r.name,r.number || '',r.status]));
+    return reportEntries().map(({s,r}) => [s.course || s.name,s.lecturer || '—',s.department || '—',s.name,s.date,r.name,r.number || '',r.status]);
   }
   function exportTable() {
     const rows=reportRows();
@@ -252,12 +259,15 @@
     if (!groups.size) { const tr=element('tr'),td=element('td','No sessions to summarize.');td.colSpan=4;tr.append(td);body.append(tr); }
   }
   function renderReportRows() {
-    const body = $('reportRows'), rows = reportRows();
+    const body=$('reportRows'), rows=reportRows(), entries=reportEntries();
     body.replaceChildren();
-    rows.forEach(values => {
-      const tr = element('tr'); values.forEach(v => tr.append(element('td',v))); body.append(tr);
+    rows.forEach((values,i) => {
+      const tr=element('tr'); values.forEach(v => tr.append(element('td',v)));
+      const cell=element('td'), edit=element('button','Edit','text-button');
+      edit.onclick=() => openEditor(entries[i].r,'record');
+      cell.append(edit); tr.append(cell); body.append(tr);
     });
-    if (!rows.length) { const tr=element('tr'),td=element('td','No records to report.');td.colSpan=8;tr.append(td);body.append(tr); }
+    if (!rows.length) { const tr=element('tr'),td=element('td','No records to report.');td.colSpan=9;tr.append(td);body.append(tr); }
     renderAnalytics();
   }
   function openSession() {
@@ -377,7 +387,7 @@
       const next=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
       series.push({...s,id:id(),date:next,records:[]});
     }
-    data.sessions.unshift(...series);selected=s.id;save('Created session');$('sessionDialog').close();show('sessions');notify(repeats===1 ? 'Session created.' : repeats+' weekly sessions created.');
+    data.sessions.unshift(...series);$('sessionScope').value='all';selected=s.id;save('Created session');$('sessionDialog').close();show('sessions');notify(repeats===1 ? 'Session created.' : repeats+' weekly sessions created.');
   };
   $('sessionSearch').oninput=renderSessions;
   $('addPerson').onsubmit=e => {
@@ -481,10 +491,9 @@
     const s=find(); if (!s) return;
     s.archived=!s.archived;
     save(s.archived ? 'Archived session' : 'Restored session');
-    if (s.archived) { selected=''; $('includeArchived').checked=true; }
-    renderSessions(); notify(s.archived ? 'Session archived. Find it under Show archived.' : 'Session restored.');
+    if (s.archived) { selected=''; $('sessionScope').value='archived'; } else { $('sessionScope').value='all'; }
+    renderSessions(); notify(s.archived ? 'Session archived. Find it under Attendance → Archived.' : 'Session restored.');
   };
-  $('includeArchived').onchange=renderSessions;
   $('preferencesForm').onsubmit=e => {
     e.preventDefault();
     data.preferences={mode:$('workspaceMode').value,name:$('workspaceName').value.trim(),
@@ -556,7 +565,7 @@
     if (kind==='person') target.group=group;
     save(kind==='person' ? 'Corrected roster details' : 'Corrected attendance details');
     $('editDialog').close(); editTarget=null;
-    if (kind==='person') renderPeople(); else { const s=find(); if (s) renderDetail(s); renderOverview(); }
+    if (kind==='person') renderPeople(); else { const s=find(); if (s) renderDetail(s); renderOverview(); if (current==='reports') renderReportRows(); }
     notify('Details saved.');
   };
   $('cancelEdit').onclick=() => { $('editDialog').close(); editTarget=null; };
@@ -635,6 +644,67 @@
       setTimeout(() => URL.revokeObjectURL(url),1000);
     } catch (_) { notify('Could not read the daily snapshot.'); }
   };
+  function setSettingsPanel(name) {
+    document.querySelectorAll('[data-settings-panel]').forEach(button => {
+      const active=button.dataset.settingsPanel===name;
+      button.classList.toggle('selected',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    document.querySelectorAll('[data-settings-content]').forEach(panel => {
+      panel.hidden=panel.dataset.settingsContent!==name;
+      if (!panel.hidden) panel.open=true;
+    });
+  }
+  document.querySelectorAll('[data-settings-panel]').forEach(button => {
+    button.onclick=() => setSettingsPanel(button.dataset.settingsPanel);
+  });
+  $('sessionScope').onchange=renderSessions;
+  $('bulkStatus').onchange=() => {
+    const s=find(), status=$('bulkStatus').value;
+    $('bulkStatus').value='';
+    if (!s || !status || !s.records.length) return;
+    if (!confirm('Set all '+s.records.length+' records to '+status+'?')) return;
+    s.records.forEach(r => { r.status=status; });
+    save('Updated session attendance in bulk'); renderDetail(s); renderOverview(); notify('Attendance updated.');
+  };
+  $('pasteRosterForm').onsubmit=e => {
+    e.preventDefault();
+    const text=$('pasteRoster').value;
+    function split(line) {
+      if (line.includes('\t')) return line.split('\t').map(v => v.trim());
+      const parts=[]; let field='', quoted=false;
+      for (let i=0;i<line.length;i++) {
+        const c=line[i];
+        if (c==='"') {
+          if (quoted && line[i+1]==='"') { field+='"'; i++; } else quoted=!quoted;
+        } else if (c===',' && !quoted) { parts.push(field.trim()); field=''; }
+        else field+=c;
+      }
+      parts.push(field.trim()); return parts;
+    }
+    const lines=text.split(/\r?\n/).filter(line => line.trim()).map(split);
+    if (lines[0] && lines[0][0].toLowerCase()==='name') lines.shift();
+    if (!lines.length || lines.some(row => !row[0] || row[0].length>100 || (row[1] || '').length>60 || (row[2] || '').length>100 || row.length>3)) {
+      notify('Use one person per line with Name, ID, Group.'); return;
+    }
+    data.people=data.people || []; let count=0;
+    lines.forEach(([name,number='',group='']) => {
+      if (!data.people.some(p => p.name.toLowerCase()===name.toLowerCase() && (p.group || '').toLowerCase()===group.toLowerCase())) {
+        data.people.push({id:id(),name,number,group}); count++;
+      }
+    });
+    if (count) save('Imported roster entries');
+    $('pasteRosterForm').reset(); renderPeople(); notify(count+' people added.');
+  };
+  $('downloadRoster').onclick=() => {
+    const quote=v => '"'+String(v || '').replace(/"/g,'""')+'"';
+    const csv=[['Name','ID','Group'],...(data.people || []).map(p => [p.name,p.number,p.group])]
+      .map(row => row.map(quote).join(',')).join('\r\n');
+    const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+    const a=element('a'); a.href=url; a.download='taproll-roster.csv'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url),1000);
+  };
+
   async function boot() {
     await loadWorkspace();
     fillSuggestions();
